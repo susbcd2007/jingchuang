@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Offline Checks (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build main executable
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -OutFile .\JingChuang.exe
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path .\JingChuang.exe)) { throw 'Missing JingChuang.exe' }
+
+      - name: Build test runner
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -Tests
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path .\tests\Checks.exe)) { throw 'Missing Checks.exe' }
+
+      - name: Run unit checks
+        run: |
+          .\tests\Checks.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run loopback relay checks
+        run: |
+          .\tests\Checks.exe --relay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run controlled STUN UDP relay checks
+        run: |
+          .\tests\Checks.exe --udp-relay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run JobObject checks
+        run: |
+          .\tests\Checks.exe --job
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify WinForms UI layout across DPI scales
+        run: |
+          .\tests\Checks.exe --docs-ui .\preview-ci\1x 1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\Checks.exe --docs-ui .\preview-ci\1.25x 1.25
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish GitHub Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build & verify before release
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $asset = "JingChuang-$env:TAG_NAME-x64.exe"
+          powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -OutFile ".\$asset"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -Tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\Checks.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\Checks.exe --relay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\Checks.exe --udp-relay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\Checks.exe --job
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -LiteralPath ".\$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content -Path .\SHA256SUMS.txt -Encoding ASCII
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $asset = "JingChuang-$env:TAG_NAME-x64.exe"
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $env:TAG_NAME 2>&1 | Out-Null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+          if ($releaseExists) {
+            gh release upload $env:TAG_NAME ".\$asset" .\SHA256SUMS.txt --clobber
+          } else {
+            gh release create $env:TAG_NAME ".\$asset" .\SHA256SUMS.txt --title "净窗 $env:TAG_NAME" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="JingChuang Logo">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A3847"/>
+      <stop offset="100%" stop-color="#0E222D"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#bg)"/>
+  <rect x="26" y="30" width="76" height="68" rx="8" fill="none" stroke="#FFFFFF" stroke-width="5.5"/>
+  <line x1="28" y1="50" x2="100" y2="50" stroke="#FFFFFF" stroke-width="5"/>
+  <circle cx="38" cy="40" r="2.8" fill="#8CE6C9"/>
+  <circle cx="48" cy="40" r="2.8" fill="#5CA4A9"/>
+  <polyline points="48,74 61,86 84,62" fill="none" stroke="#8CE6C9" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

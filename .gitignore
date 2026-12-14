@@ -1,0 +1,22 @@
+# 编译产物与测试二进制
+净窗.exe
+JingChuang*.exe
+*.exe
+*.pdb
+*.tmp
+
+# 备份与临时预览输出
+备份/
+preview/
+*.zip
+*.log
+
+# 本地加密配置（绝不提交）
+*.dpapi
+
+# IDE / 系统临时文件
+.vs/
+bin/
+obj/
+Thumbs.db
+Desktop.ini

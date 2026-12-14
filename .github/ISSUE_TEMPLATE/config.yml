@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私密上报 / Report a Security Vulnerability
+    url: https://github.com/susbcd2007/jingchuang/security/advisories/new
+    about: 如涉及泄露绕过、WFP 规则缺陷或凭据安全，请通过私密安全通道报告。

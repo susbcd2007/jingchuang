@@ -1,0 +1,61 @@
+name: Bug 反馈 / Bug Report
+description: 反馈程序崩溃、启动失败、网络隔离异常或界面显示问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**不要粘贴真实的住宅代理 IP、端口、账号或密码**。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰简洁地描述发生了什么问题。
+      placeholder: 例如：填写住宅代理后点击打开 Chrome 弹窗提示“启动失败：...”
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 列出可复现该问题的操作步骤。
+      value: |
+        1. 打开净窗
+        2. 点击「...」
+        3. 出现错误提示「...」
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 净窗版本
+      placeholder: 例如：v2.7.0 或源码 commit hash
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本与网络环境
+      placeholder: 例如：Windows 11 24H2 x64，有线以太网单网卡
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: 涉及的目标应用
+      options:
+        - Google Chrome
+        - Microsoft Edge
+        - Codex
+        - Antigravity
+        - Claude
+        - curl / WinSCP
+        - 主程序本身 / 本机自检 / 出口核验
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息或截图（请先打码敏感 IP）
+      description: 可附上脱敏后的报错文字、本机自检结果或界面截图。
