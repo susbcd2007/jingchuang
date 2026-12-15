@@ -55,9 +55,10 @@ flowchart LR
 ## Quick Start
 
 1. Download the latest `JingChuang-v*.exe` from [Releases](https://github.com/susbcd2007/jingchuang/releases/latest).
-2. Double-click as a **standard user** (do not launch directly as Administrator; UAC is requested only for the WFP guard helper when applying filters).
-3. Click **住宅代理** (Residential Proxy) in the top right, enter your public IPv4 residential SOCKS5 gateway, port, username, and password, then save.
-4. Pick an app card and launch, or click **本机自检** (Local Self-Test) / **出口核验** (Exit Audit) to validate WFP enforcement and exit consistency.
+2. Before running the executable, follow the release page instructions to compare its SHA-256 with the value in `SHA256SUMS.txt`. If the values differ, do not run it.
+3. Double-click as a **standard user** (do not launch directly as Administrator; UAC is requested only for the WFP guard helper when applying filters).
+4. Click **住宅代理** (Residential Proxy) in the top right, enter your public IPv4 residential SOCKS5 gateway, port, username, and password, then save.
+5. Pick an app card and launch, or click **本机自检** (Local Self-Test) / **出口核验** (Exit Audit) to validate WFP enforcement and exit consistency.
 
 ---
 
