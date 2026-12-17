@@ -1,0 +1,118 @@
+name: JingChuangMac
+options:
+  bundleIdPrefix: com.jingchuang
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: "arm64 x86_64"
+    ONLY_ACTIVE_ARCH: "NO"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    ENABLE_APP_SANDBOX: "NO"
+    JING_BUNDLE_ID_MAIN: "com.jingchuang.macos"
+
+packages:
+  JingCore:
+    path: ./Packages/JingCore
+
+targets:
+  # 1. 按需临时提权的全机隧道辅助进程（嵌入到 JingChuang.app/Contents/Helpers/jing-tunnel-helper）
+  JingTunnelHelper:
+    type: tool
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: JingTunnelHelper/Sources
+    settings:
+      base:
+        PRODUCT_NAME: jing-tunnel-helper
+        PRODUCT_BUNDLE_IDENTIFIER: $(JING_BUNDLE_ID_MAIN).helper
+        SKIP_INSTALL: "YES"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+    dependencies:
+      - package: JingCore
+        product: JingCore
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
+
+  # 2. 净窗 macOS 三合一防泄露原生桌面主应用
+  JingChuangMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: JingChuangMac/Sources
+      - path: JingChuangMac/Resources
+    info:
+      path: JingChuangMac/Info.plist
+      properties:
+        CFBundleDisplayName: 净窗
+        CFBundleName: JingChuang
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        NSLocalNetworkUsageDescription: 净窗需要在本机回环地址建立受控防泄露中转服务，仅供隔离浏览器、受控桌面应用与全机隧道使用。
+        NSAppleEventsUsageDescription: 净窗仅在开启全机防泄露隧道或执行应急网络修复时通过系统管理员授权弹窗调用内嵌特权助手，不访问其他应用数据。
+    entitlements:
+      path: JingChuangMac/JingChuangMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.automation.apple-events: true
+    settings:
+      base:
+        PRODUCT_NAME: JingChuang
+        PRODUCT_BUNDLE_IDENTIFIER: $(JING_BUNDLE_ID_MAIN)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: "NO"
+    dependencies:
+      - package: JingCore
+        product: JingCore
+      - target: JingTunnelHelper
+        embed: false
+      - sdk: AppKit.framework
+      - sdk: WebKit.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    postBuildScripts:
+      - name: Embed JingTunnelHelper and hev-socks5-tunnel
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          HELPERS_DIR="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
+          mkdir -p "${HELPERS_DIR}"
+          cp -f "${BUILT_PRODUCTS_DIR}/jing-tunnel-helper" "${HELPERS_DIR}/jing-tunnel-helper"
+          chmod 755 "${HELPERS_DIR}/jing-tunnel-helper"
+          if [ -f "${SRCROOT}/Vendor/bin/hev-socks5-tunnel" ]; then
+            cp -f "${SRCROOT}/Vendor/bin/hev-socks5-tunnel" "${HELPERS_DIR}/hev-socks5-tunnel"
+            chmod 755 "${HELPERS_DIR}/hev-socks5-tunnel"
+          fi
+
+schemes:
+  JingChuangMac:
+    build:
+      targets:
+        JingTunnelHelper: all
+        JingChuangMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release

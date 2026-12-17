@@ -106,7 +106,7 @@ namespace Jing {
             editorTitle.Font = new Font("Microsoft YaHei UI", 16.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
             Add(editorTitle, 272, 16, 430, 28);
 
-            Caption("经唯一物理网卡直连所选代理，域名统一通过 Cloudflare DoH 加密解析。", 272, 46, 430, 22).ForeColor = Muted;
+            Caption("经物理网卡直连所选代理，域名统一走 Cloudflare DoH 加密解析。", 272, 46, 434, 22).ForeColor = Muted;
 
             Caption("路线名称", 272, 78, 208, 22, true);
             StyleInput(nameBox, "路线名称", 272, 102, 208, 3, false);
@@ -136,12 +136,12 @@ namespace Jing {
             passLabel = Caption("密码（必填）", 494, 206, 208, 22, true);
             StyleInput(passwordBox, "密码", 494, 230, 208, 8, true);
 
-            stunCheck.Text = "浏览器启用受控公网 STUN UDP（12 组白名单并实时核验与 TCP 一致）";
+            stunCheck.Text = "浏览器启用受控 STUN UDP（12 组白名单并核验与 TCP 一致）";
             stunCheck.Checked = true;
             stunCheck.ForeColor = Ink;
             stunCheck.TabIndex = 9;
             stunCheck.UseMnemonic = false;
-            Add(stunCheck, 272, 270, 430, 26);
+            Add(stunCheck, 272, 270, 434, 26);
 
             var info = Caption("全部路线使用当前 Windows 账户 DPAPI 加密保存；修改协议、网关或端口时需重填凭据，绝不将旧密码误发到新地址。", 272, 302, 430, 42);
             info.ForeColor = Muted;

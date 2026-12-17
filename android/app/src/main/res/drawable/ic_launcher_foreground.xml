@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 净窗极简窗框（严格对齐桌面版 logo.svg，位于 108dp 安全区内） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,30 L77,30 Q82,30 82,35 L82,73 Q82,78 77,78 L31,78 Q26,78 26,73 L26,35 Q26,30 31,30 Z"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round" />
+    <!-- 窗口标题分隔线 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,44 L81,44"
+        android:strokeWidth="3.8"
+        android:strokeColor="#FFFFFFFF" />
+    <!-- 窗口左上双状态点 -->
+    <path
+        android:fillColor="#FF8CE6C9"
+        android:pathData="M34.5,37 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <path
+        android:fillColor="#FF5CA4A9"
+        android:pathData="M42.5,37 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <!-- 居中翡翠薄荷核验对勾 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,61 L51.5,70 L68,53"
+        android:strokeWidth="5.8"
+        android:strokeColor="#FF8CE6C9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

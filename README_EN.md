@@ -4,74 +4,84 @@
 
 # JingChuang · 净窗
 
-**A Residential-SOCKS5-Only Anti-Leak Isolation Launcher for Windows**
+**Cross-Platform Anti-Leak Residential-SOCKS5 Isolation Suite for Windows, macOS, Android & iOS**
 
-Built on Windows Filtering Platform (WFP), physical NIC binding, DNS-over-HTTPS (DoH), and controlled STUN UDP relay — providing a clean, fail-closed isolated network sandbox for browsers and desktop AI clients without altering system proxy settings.
+Native clients engineered around direct residential SOCKS5 routing, kernel/TUN anti-leak isolation, strict Cloudflare DNS-over-HTTPS (DoH), controlled public STUN UDP with exit parity checks, automatic region timezone/locale alignment, and a 15-second fail-closed Kill Switch.
 
 [简体中文](README.md) · **English**
 
-[![CI](https://github.com/susbcd2007/jingchuang/actions/workflows/ci.yml/badge.svg)](https://github.com/susbcd2007/jingchuang/actions/workflows/ci.yml)
+[![Windows CI](https://github.com/susbcd2007/jingchuang/actions/workflows/ci.yml/badge.svg)](https://github.com/susbcd2007/jingchuang/actions/workflows/ci.yml)
+[![Android CI](https://github.com/susbcd2007/jingchuang/actions/workflows/android-ci.yml/badge.svg)](https://github.com/susbcd2007/jingchuang/actions/workflows/android-ci.yml)
+[![macOS CI](https://github.com/susbcd2007/jingchuang/actions/workflows/macos-ci.yml/badge.svg)](https://github.com/susbcd2007/jingchuang/actions/workflows/macos-ci.yml)
+[![iOS CI](https://github.com/susbcd2007/jingchuang/actions/workflows/ios-ci.yml/badge.svg)](https://github.com/susbcd2007/jingchuang/actions/workflows/ios-ci.yml)
 [![Release](https://img.shields.io/github/v/release/susbcd2007/jingchuang?color=006B60&label=Release)](https://github.com/susbcd2007/jingchuang/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-162D3A)](https://github.com/susbcd2007/jingchuang/releases/latest)
-[![Runtime](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4)](#build--test-from-source)
-[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-006B60)](#build--test-from-source)
 [![License](https://img.shields.io/github/license/susbcd2007/jingchuang?color=006B60)](LICENSE)
 
 <br />
 
-<img src="docs/assets/screenshot-main.png" alt="JingChuang Main Window" width="680" />
+<img src="docs/assets/screenshot-main.png" alt="JingChuang Windows 2.8 Main Window" width="680" />
 
 </div>
 
 ---
 
-## Highlights
+## Downloads (GitHub Releases)
 
-- **Direct Residential SOCKS5 via Bound Physical NIC**: Detects and pins the single active hardware network adapter (`IP_UNICAST_IF` + local source binding + `GetBestRoute2` verification), connecting straight to your residential SOCKS5 gateway with RFC 1929 username/password authentication. Zero third-party proxy clients required; system proxy settings remain untouched.
-- **Kernel-Level WFP Anti-Leak Rules**: Uses a dedicated elevated guard subprocess to install per-executable Windows Filtering Platform (WFP) block filters denying direct outbound IPv4, all IPv6, DNS port 53, and unauthorized UDP. Every rule is removed automatically when sessions stop.
-- **Strict DNS-over-HTTPS (DoH)**: Local DNS resolution is blocked for managed apps. The local loopback relay resolves domains through Cloudflare DoH (`1.1.1.1` / `cloudflare-dns.com`) exclusively over the residential tunnel and forwards only `ATYP=1` public IPv4 `CONNECT` requests upstream.
-- **Controlled Public STUN UDP**: For browser WebRTC, permits UDP only to curated STUN loopback slots (`127.18.0.1..N` on ports `3478` / `19302`), relayed over residential SOCKS5 `UDP ASSOCIATE` with continuous public UDP/TCP exit parity verification.
-- **Automatic Timezone & Locale Alignment**: Matches isolated browser timezone and language to the verified exit region over Chromium's anonymous `--remote-debugging-pipe` (no open debugging port), covering pages, cross-origin iframes, and Workers.
-- **15-Second Continuous Verification & Kill Switch**: Periodically checks the physical adapter, encrypted config digest, Cloudflare/IP123 exit IP, and UDP exit parity. Any drift, disconnect, or anomaly immediately terminates the relay, closes managed jobs, and revokes WFP rules.
-- **Zero-Dependency Single Executable & DPAPI Storage**: Pure C# (.NET Framework 4.8) compiled with built-in `csc.exe` and zero NuGet packages. No proxy credentials are shipped; user settings are stored locally with Windows DPAPI (`DataProtectionScope.CurrentUser`).
+Download prebuilt installers from [Releases](https://github.com/susbcd2007/jingchuang/releases/latest) and verify every file against `SHA256SUMS.txt`:
+
+| Platform | Version | Recommended Download | Requirements | Platform Guide |
+| :--- | :--- | :--- | :--- | :--- |
+| **Windows x64** | `v2.8.0` | `JingChuang-v2.8.0-Windows-x64-Setup.exe` (Zero-UAC User Setup)<br/>`JingChuang-v2.8.0-Windows-x64-Portable.exe` (Portable Single EXE) | Windows 10/11 x64<br/>.NET Framework 4.8 (built-in) | Below |
+| **macOS** | `v1.0.0` | `JingChuang-macOS-v1.0.0-Universal.dmg` (Apple Silicon + Intel) | macOS 14.0+ (No paid Apple cert / No SIP disable) | [macos/README.md](macos/README.md) |
+| **Android** | `v1.0.0` | `JingChuang-Android-v1.0.0-release.apk` (`arm64-v8a` / `armeabi-v7a` / `x86_64`) | Android 10–15 (API 29–35, 16 KB page aligned) | [android/README.md](android/README.md) |
+| **iOS** | `v1.0.0` | `JingChuang-iOS-v1.0.0-Full-Unsigned.ipa` (Full VPN + Isolated Browser)<br/>`JingChuang-iOS-v1.0.0-Lite-Unsigned.ipa` (VPN-Free Isolated Browser) | iOS 17.0+ (Resign with Developer cert / SideStore / TrollStore) | [ios/README.md](ios/README.md) |
 
 ---
 
-## Architecture
+## Cross-Platform Capability Matrix
 
-```mermaid
-flowchart LR
-    App["Managed App (Chrome / Edge / AI Desktop)"] -->|"127.0.0.1 Restricted Port + PID Check"| Relay["JingChuang Local Relay (HTTP / SOCKS5 / STUN UDP)"]
-    App -.->|"Direct WAN / IPv6 / DNS 53 / Other UDP"| WFP["Windows WFP Kernel Block"]
-    Relay -->|"RFC 8484 DoH (1.1.1.1)"| NIC["Bound Physical NIC (IP_UNICAST_IF)"]
-    Relay -->|"ATYP=1 Public IPv4 + RFC 1929 Auth"| NIC
-    NIC -->|"Residential SOCKS5 (TCP & UDP ASSOCIATE)"| Gateway["Residential Gateway"]
-    Gateway --> Internet["Target Public Services"]
-    Watch["15s Dual-Exit Monitor & Kill Switch"] -.->|"Fail-Closed Cut & Cleanup"| Relay
+| Anti-Leak & Isolation Feature | Windows `2.8` | macOS `1.0` | Android `1.0` | iOS `1.0` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Multi-Profile Proxy Routes** (Residential SOCKS5 primary + Generic SOCKS5 / HTTP CONNECT) | ✅ Up to 32 | ✅ Multi-profile | ✅ Multi-profile | ✅ Multi-profile |
+| **Physical NIC Binding & Loop Prevention** | `IP_UNICAST_IF` + `GetBestRoute2` | `IP_BOUND_IF` + host route | `VpnService.protect()` + `bindSocket()` | `NEPacketTunnelNetworkSettings` exclusions |
+| **Kernel / TUN Anti-Leak Enforcement** | Windows WFP Guard subprocess | `utun` + `hev-socks5-tunnel` + `pf` (`com.apple/000.jingchuang`) | `VpnService` + `hev-socks5-tunnel` 2.21.0 | `NEPacketTunnelProvider` + `Tun2SocksKit` 5.20.0 |
+| **Strict Encrypted DNS (Cloudflare DoH `1.1.1.1:443`)** | ✅ `ATYP=1` public IPv4 only | ✅ Virtual `10.8.0.53` + transparent port-53 DoH + DoT 853 block | ✅ Virtual `10.8.0.53` + DoT 853 & direct TCP 53 block | ✅ Virtual `10.8.0.53` + DoT 853 & direct TCP 53 block |
+| **Controlled Public STUN UDP** (12 curated STUN hosts + exit parity) | ✅ WFP loopback slots + `UDP ASSOCIATE` | ✅ TUN + `UDP ASSOCIATE` | ✅ TUN + `UDP ASSOCIATE` | ✅ TUN + `UDP ASSOCIATE` |
+| **Isolated Browser & Region Locale/Timezone Alignment** | Chrome / Edge ephemeral profile + anonymous CDP pipe | Chrome / Edge anonymous CDP pipe + built-in `WKWebView` | Built-in `ProxyController` Fail-Closed WebView | Built-in `WKWebsiteDataStore.proxyConfigurations` |
+| **Per-App Isolation** | Chrome / Edge / Codex / Antigravity / Claude / `curl` / WinSCP / **Custom `.exe`** | Chrome / Edge / AI desktop apps / **Custom `.app`** | **Per-App Split** (Global / Allowlist / Disallowlist) | System VPN + VPN-free browser container |
+| **15s Dual-Exit Monitor & Kill Switch** | ✅ Cuts relay + terminates job + revokes WFP | ✅ Blackhole `pf` + state flush + wake re-verify | ✅ Blackhole Kill Switch + Doze wake re-verify | ✅ Blackhole Kill Switch + lock-wake re-verify |
+| **Encrypted Credential Storage** | Windows DPAPI (`CurrentUser`) | macOS Keychain | Android Keystore (AES-256-GCM) | iOS Keychain (dynamic shared access group) |
+
+---
+
+## Repository Layout
+
+```text
+jingchuang/
+├── src/                  # Windows 2.8 pure C# (.NET Framework 4.8) zero-dependency launcher
+├── installer/            # Windows native graphical Setup & Uninstaller (Setup.cs)
+├── tests/                # Windows offline verification suite (Checks.cs)
+├── docs/assets/          # Brand logo and UI screenshots
+├── android/              # Android 1.0 native app (Kotlin + Compose + hev-socks5-tunnel 2.21.0)
+├── macos/                # macOS 1.0 native app (SwiftUI + AppKit + JingTunnelHelper + pf + Universal hev)
+├── ios/                  # iOS 1.0 native app (SwiftUI + NEPacketTunnelProvider + Tun2SocksKit 5.20.0)
+└── .github/workflows/    # Dedicated CI pipelines for Windows, Android, macOS, and iOS
 ```
-
----
-
-## Quick Start
-
-1. Download the latest `JingChuang-v*.exe` from [Releases](https://github.com/susbcd2007/jingchuang/releases/latest).
-2. Before running the executable, follow the release page instructions to compare its SHA-256 with the value in `SHA256SUMS.txt`. If the values differ, do not run it.
-3. Double-click as a **standard user** (do not launch directly as Administrator; UAC is requested only for the WFP guard helper when applying filters).
-4. Click **住宅代理** (Residential Proxy) in the top right, enter your public IPv4 residential SOCKS5 gateway, port, username, and password, then save.
-5. Pick an app card and launch, or click **本机自检** (Local Self-Test) / **出口核验** (Exit Audit) to validate WFP enforcement and exit consistency.
 
 ---
 
 ## Build & Test from Source
 
-Requires Windows x64 with .NET Framework 4.8 (pre-installed on Windows 10/11). No Visual Studio or external SDK is required:
-
+### Windows (Zero external SDK or NuGet packages)
 ```powershell
 git clone https://github.com/susbcd2007/jingchuang.git
 cd jingchuang
 
-# Build main executable
+# Build portable main executable
 powershell -ExecutionPolicy Bypass -File .\src\build.ps1
+
+# Build graphical User Setup installer (dist\净窗-Windows-v2.8.0-安装程序.exe)
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1
 
 # Build & run offline verification suite (no UAC or internet required)
 powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -Tests
@@ -81,11 +91,33 @@ powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -Tests
 .\tests\Checks.exe --job
 ```
 
+### Android (JDK 17 + Android SDK 35)
+```bash
+cd android
+./gradlew :jing-core:test :app:assembleRelease --no-daemon
+```
+
+### macOS (Xcode 16+ & XcodeGen)
+```bash
+cd macos
+swift test --package-path Packages/JingCore
+./scripts/build-dmg.sh
+```
+> For Ad-Hoc signed open-source `.dmg` builds on macOS, clear the Gatekeeper quarantine flag after dragging to `/Applications`:
+> `xattr -dr com.apple.quarantine "/Applications/JingChuang.app"`
+
+### iOS (Xcode 16+ & XcodeGen)
+```bash
+cd ios
+swift test --package-path Packages/JingCore
+xcodegen generate
+```
+
 ---
 
 ## Security, Contributing & License
 
-- **Security Policy**: See [SECURITY.md](SECURITY.md) for the threat model, boundaries, and vulnerability disclosure process.
+- **Security Policy**: Read [SECURITY.md](SECURITY.md) for the cross-platform threat model, boundaries, and private vulnerability disclosure.
 - **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 - **License**: Released under the [MIT License](LICENSE).
 

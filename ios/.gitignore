@@ -1,0 +1,20 @@
+# Xcode / macOS
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.mobileprovision
+*.p12
+*.cer
+
+# SwiftPM & local caches
+Packages/JingCore/.build/
+Packages/JingCore/.swiftpm/
+*.xcuserstate
+xcuserdata/

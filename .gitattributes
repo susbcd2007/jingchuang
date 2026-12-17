@@ -2,9 +2,17 @@
 *.cs text eol=crlf
 *.ps1 text eol=crlf
 *.manifest text eol=crlf
+*.bat text eol=crlf
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+*.sh text eol=lf
+gradlew text eol=lf
+*.swift text eol=lf
+*.kt text eol=lf
+*.kts text eol=lf
 *.svg text eol=lf
 *.png binary
 *.ico binary
+*.aar binary
+*.jar binary

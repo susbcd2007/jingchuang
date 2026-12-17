@@ -1,0 +1,26 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local environment & signing secrets (NEVER commit)
+local.properties
+*.jks
+*.keystore
+signing.properties
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Release output artifacts copied to project root / dist
+dist/
+*.apk
+*.aab
+*.idsig

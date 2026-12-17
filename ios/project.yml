@@ -1,0 +1,204 @@
+name: JingChuang
+options:
+  bundleIdPrefix: com.jingchuang
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    JING_BUNDLE_ID_MAIN: "com.jingchuang.ios"
+    JING_TUNNEL_BUNDLE_ID: "com.jingchuang.ios.tunnel"
+    JING_APP_GROUP_ID: "group.com.jingchuang.ios"
+
+packages:
+  JingCore:
+    path: ./Packages/JingCore
+  Tun2SocksKit:
+    url: https://github.com/EbrahimTahernejad/Tun2SocksKit.git
+    # 锁定 5.20.0 校验和已修正的不可变提交（上游原 5.20.0 tag 未同步更新 Package.swift checksum）
+    revision: 40ec5b39c22d9a8487cf33536ed50e4ac396d266
+
+targets:
+  # 1. 完整二合一版（系统级 VPN 隧道 + 免 VPN 内置防漏隔离浏览器）
+  # 适用于付费开发者账号、个人 P12 证书、全能签 / 轻松签 / 巨魔
+  JingChuang:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: JingChuangApp/Sources
+      - path: JingChuangApp/Resources
+    info:
+      path: JingChuangApp/Info.plist
+      properties:
+        CFBundleDisplayName: 净窗
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: 净窗需要在本机回环地址建立受控防泄露中转服务，仅供隔离浏览器与出口核验使用。
+        JingAppGroupID: $(JING_APP_GROUP_ID)
+        JingTunnelBundleID: $(JING_TUNNEL_BUNDLE_ID)
+        JingBuildFlavor: full
+    entitlements:
+      path: JingChuangApp/JingChuangApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(JING_APP_GROUP_ID)
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(JING_BUNDLE_ID_MAIN).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(JING_BUNDLE_ID_MAIN)
+        PRODUCT_NAME: JingChuang
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) JING_FULL_VPN"
+    dependencies:
+      - package: JingCore
+        product: JingCore
+      - target: JingPacketTunnel
+        embed: true
+        codeSign: true
+      - sdk: NetworkExtension.framework
+      - sdk: WebKit.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: UserNotifications.framework
+
+  # 2. 系统级防泄露 VPN 隧道扩展（NEPacketTunnelProvider）
+  JingPacketTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: JingPacketTunnel/Sources
+    info:
+      path: JingPacketTunnel/Info.plist
+      properties:
+        CFBundleDisplayName: 净窗隧道
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        JingAppGroupID: $(JING_APP_GROUP_ID)
+        JingTunnelBundleID: $(JING_TUNNEL_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    entitlements:
+      path: JingPacketTunnel/JingPacketTunnel.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(JING_APP_GROUP_ID)
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(JING_BUNDLE_ID_MAIN).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(JING_TUNNEL_BUNDLE_ID)
+        PRODUCT_NAME: JingPacketTunnel
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: "YES"
+    dependencies:
+      - package: JingCore
+        product: JingCore
+      - package: Tun2SocksKit
+        product: Tun2SocksKit
+      - sdk: NetworkExtension.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: UserNotifications.framework
+
+  # 3. 免 VPN 轻量浏览器变体（不含 NetworkExtension，免付费 VPN 权限，方便免费 Apple ID 临时自签排查）
+  JingChuangLite:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: JingChuangApp/Sources
+      - path: JingChuangApp/Resources
+    info:
+      path: JingChuangApp/Info-Lite.plist
+      properties:
+        CFBundleDisplayName: 净窗轻享
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: 净窗需要在本机回环地址建立受控防泄露中转服务，仅供隔离浏览器与出口核验使用。
+        JingAppGroupID: $(JING_APP_GROUP_ID)
+        JingTunnelBundleID: $(JING_TUNNEL_BUNDLE_ID)
+        JingBuildFlavor: lite
+    entitlements:
+      path: JingChuangApp/JingChuangLite.entitlements
+      properties: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(JING_BUNDLE_ID_MAIN).lite
+        PRODUCT_NAME: JingChuangLite
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) JING_LITE_ONLY"
+    dependencies:
+      - package: JingCore
+        product: JingCore
+      - sdk: NetworkExtension.framework
+      - sdk: WebKit.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: UserNotifications.framework
+
+schemes:
+  JingChuang:
+    build:
+      targets:
+        JingChuang: all
+        JingPacketTunnel: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  JingChuangLite:
+    build:
+      targets:
+        JingChuangLite: all
+    run:
+      config: Debug
+    archive:
+      config: Release

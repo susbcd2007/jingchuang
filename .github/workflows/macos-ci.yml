@@ -1,0 +1,121 @@
+name: macOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - '.github/workflows/macos-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - '.github/workflows/macos-ci.yml'
+  workflow_dispatch:
+    inputs:
+      bundle_id_main:
+        description: '主应用 Bundle ID（默认 com.jingchuang.macos）'
+        required: false
+        default: 'com.jingchuang.macos'
+      hev_version:
+        description: '内嵌 hev-socks5-tunnel 官方发布版本号'
+        required: false
+        default: '2.21.0'
+      sign_and_notarize:
+        description: '使用 GitHub Secrets 中的 Developer ID 证书签名并公证（可选）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build-dmg:
+    name: Unit Tests & Universal DMG (macOS arm64 + x86_64)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run JingCore SwiftPM unit tests
+        run: |
+          swift --version
+          xcodebuild -version
+          swift test --package-path Packages/JingCore --verbose
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Universal hev-socks5-tunnel binary
+        id: hev-cache
+        uses: actions/cache@v4
+        with:
+          path: macos/Vendor/bin
+          key: hev-macos-universal-v2-${{ github.event.inputs.hev_version || '2.21.0' }}
+
+      - name: Build Universal hev-socks5-tunnel from source
+        if: steps.hev-cache.outputs.cache-hit != 'true'
+        env:
+          HEV_VERSION: ${{ github.event.inputs.hev_version || '2.21.0' }}
+        run: |
+          chmod +x scripts/build-hev.sh scripts/build-dmg.sh
+          ./scripts/build-hev.sh
+
+      - name: Optional Developer ID certificate import
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.sign_and_notarize == 'true' }}
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12_BASE64" ] || [ -z "$MACOS_CERT_PASSWORD" ]; then
+            echo "::error::Missing MACOS_CERT_P12_BASE64 or MACOS_CERT_PASSWORD."
+            exit 1
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/macos-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          echo "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dev-id.p12"
+          security import "$RUNNER_TEMP/dev-id.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -s "$KEYCHAIN_PATH"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep 'Developer ID Application' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          test -n "$IDENTITY"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build JingChuang.app and package Universal DMG
+        env:
+          BUNDLE_ID_MAIN: ${{ github.event.inputs.bundle_id_main || 'com.jingchuang.macos' }}
+        run: |
+          chmod +x scripts/build-hev.sh scripts/build-dmg.sh
+          ./scripts/build-dmg.sh --skip-tests
+
+      - name: Optional Apple Notary submission
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.sign_and_notarize == 'true' }}
+        env:
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          DMG_FILE="$(ls dist/JingChuang-macOS-*.dmg | head -n 1)"
+          xcrun notarytool submit "$DMG_FILE" \
+            --apple-id "$MACOS_NOTARY_APPLE_ID" \
+            --team-id "$MACOS_NOTARY_TEAM_ID" \
+            --password "$MACOS_NOTARY_PASSWORD" \
+            --wait
+          xcrun stapler staple "$DMG_FILE"
+          shasum -a 256 "$DMG_FILE" | tee "${DMG_FILE}.sha256"
+
+      - name: Upload Universal macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JingChuang-macOS-Universal-DMG
+          path: |
+            macos/dist/*.dmg
+            macos/dist/*.sha256
+          if-no-files-found: error

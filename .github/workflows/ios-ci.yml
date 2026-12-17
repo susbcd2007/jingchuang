@@ -1,0 +1,121 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ci.yml'
+  workflow_dispatch:
+    inputs:
+      bundle_id_main:
+        description: '主应用 Bundle ID（默认 com.jingchuang.ios，隧道扩展自动拼接 .tunnel）'
+        required: false
+        default: 'com.jingchuang.ios'
+      app_group_id:
+        description: 'App Group ID（留空自动设为 group.<主应用 Bundle ID>）'
+        required: false
+        default: ''
+      build_lite_variant:
+        description: '同时构建免 VPN 轻量版（JingChuang-Lite-Unsigned.ipa）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build-ipa:
+    name: Unit Tests & Resignable IPAs (iOS Full + Lite)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run JingCore SwiftPM unit tests
+        run: |
+          swift --version
+          xcodebuild -version
+          swift test --package-path Packages/JingCore --verbose
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Configure Bundle ID & generate Xcode project
+        env:
+          INPUT_BUNDLE_ID: ${{ github.event.inputs.bundle_id_main || 'com.jingchuang.ios' }}
+          INPUT_APP_GROUP: ${{ github.event.inputs.app_group_id || '' }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+          bundle_id = (os.environ.get("INPUT_BUNDLE_ID") or "com.jingchuang.ios").strip()
+          app_group = (os.environ.get("INPUT_APP_GROUP") or f"group.{bundle_id}").strip()
+          tunnel_id = f"{bundle_id}.tunnel"
+          p = pathlib.Path("project.yml")
+          text = p.read_text(encoding="utf-8")
+          text = re.sub(r'JING_BUNDLE_ID_MAIN:\s*"[^"]+"', f'JING_BUNDLE_ID_MAIN: "{bundle_id}"', text)
+          text = re.sub(r'JING_TUNNEL_BUNDLE_ID:\s*"[^"]+"', f'JING_TUNNEL_BUNDLE_ID: "{tunnel_id}"', text)
+          text = re.sub(r'JING_APP_GROUP_ID:\s*"[^"]+"', f'JING_APP_GROUP_ID: "{app_group}"', text)
+          p.write_text(text, encoding="utf-8")
+          print(f"Configured BundleID={bundle_id}, TunnelID={tunnel_id}, AppGroup={app_group}")
+          PY
+          xcodegen generate
+
+      - name: Build JingChuang Full (with JingPacketTunnel extension)
+        run: |
+          xcodebuild build \
+            -project JingChuang.xcodeproj \
+            -scheme JingChuang \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataFull \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+          APP_PATH="build/DerivedDataFull/Build/Products/Release-iphoneos/JingChuang.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/JingPacketTunnel.appex"
+          mkdir -p build/ipa-full/Payload build/artifacts
+          cp -R "$APP_PATH" build/ipa-full/Payload/
+          (cd build/ipa-full && zip -qry ../artifacts/JingChuang-Full-Unsigned.ipa Payload)
+
+      - name: Build JingChuang Lite (VPN-free isolated browser)
+        if: ${{ github.event.inputs.build_lite_variant != 'false' }}
+        run: |
+          xcodebuild build \
+            -project JingChuang.xcodeproj \
+            -scheme JingChuangLite \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataLite \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+          APP_PATH="build/DerivedDataLite/Build/Products/Release-iphoneos/JingChuangLite.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa-lite/Payload build/artifacts
+          cp -R "$APP_PATH" build/ipa-lite/Payload/
+          (cd build/ipa-lite && zip -qry ../artifacts/JingChuang-Lite-Unsigned.ipa Payload)
+
+      - name: Generate checksums & upload IPAs
+        run: |
+          (cd build/artifacts && shasum -a 256 *.ipa | tee SHA256SUMS.txt)
+
+      - name: Upload iOS IPA artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JingChuang-iOS-Unsigned-IPAs
+          path: |
+            ios/build/artifacts/*.ipa
+            ios/build/artifacts/SHA256SUMS.txt
+          if-no-files-found: error

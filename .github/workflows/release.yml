@@ -1,31 +1,33 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布标签名（例如 v2.8.0）'
+        required: true
+        default: 'v2.8.0'
 
 permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build & Publish GitHub Release
+  release-windows:
+    name: Build & Attach Windows Release Assets
     runs-on: windows-latest
     defaults:
       run:
         shell: powershell
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Build & verify before release
+      - name: Build & verify Windows binaries
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ github.event.inputs.tag_name }}
         run: |
-          $asset = "JingChuang-$env:TAG_NAME-x64.exe"
-          $setup = "JingChuang-$env:TAG_NAME-Setup-x64.exe"
+          $asset = "JingChuang-$env:TAG_NAME-Windows-x64-Portable.exe"
+          $setup = "JingChuang-$env:TAG_NAME-Windows-x64-Setup.exe"
           powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -OutFile ".\$asset"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -AppExe ".\$asset" -OutFile ".\$setup" -SkipAppBuild
@@ -42,23 +44,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h1 = (Get-FileHash -LiteralPath ".\$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
           $h2 = (Get-FileHash -LiteralPath ".\$setup" -Algorithm SHA256).Hash.ToLowerInvariant()
-          @("$h1  $asset", "$h2  $setup") | Set-Content -Path .\SHA256SUMS.txt -Encoding ASCII
+          @("$h1  $asset", "$h2  $setup") | Set-Content -Path .\SHA256SUMS-windows.txt -Encoding ASCII
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ github.event.inputs.tag_name }}
         run: |
-          $asset = "JingChuang-$env:TAG_NAME-x64.exe"
-          $setup = "JingChuang-$env:TAG_NAME-Setup-x64.exe"
+          $asset = "JingChuang-$env:TAG_NAME-Windows-x64-Portable.exe"
+          $setup = "JingChuang-$env:TAG_NAME-Windows-x64-Setup.exe"
           $prevEap = $ErrorActionPreference
           $ErrorActionPreference = 'Continue'
           gh release view $env:TAG_NAME 2>&1 | Out-Null
           $releaseExists = ($LASTEXITCODE -eq 0)
           $ErrorActionPreference = $prevEap
           if ($releaseExists) {
-            gh release upload $env:TAG_NAME ".\$asset" ".\$setup" .\SHA256SUMS.txt --clobber
+            gh release upload $env:TAG_NAME ".\$asset" ".\$setup" .\SHA256SUMS-windows.txt --clobber
           } else {
-            gh release create $env:TAG_NAME ".\$asset" ".\$setup" .\SHA256SUMS.txt --title "净窗 $env:TAG_NAME" --generate-notes
+            gh release create $env:TAG_NAME ".\$asset" ".\$setup" .\SHA256SUMS-windows.txt --title "净窗 $env:TAG_NAME" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

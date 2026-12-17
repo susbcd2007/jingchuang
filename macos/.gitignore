@@ -1,0 +1,23 @@
+# Xcode & SwiftPM
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+.build/
+.swiftpm/
+Packages/JingCore/.build/
+Packages/JingCore/.swiftpm/
+
+# Vendor compiled binaries & release artifacts
+Vendor/
+dist/
+
+# Generated Info.plist / Entitlements by XcodeGen
+JingChuangMac/Info.plist
+JingChuangMac/JingChuangMac.entitlements
+
+# OS & Editor
+.DS_Store
+*.swp
+.vscode/
+.idea/

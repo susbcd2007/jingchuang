@@ -1,23 +1,59 @@
-# 编译产物与测试二进制
+# 编译产物、安装包与测试二进制
 净窗.exe
 JingChuang*.exe
 *.exe
 *.pdb
 *.tmp
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.xcarchive
 
-# 备份与临时预览输出
+# 敏感密钥、证书与本地加密配置（绝不提交）
+*.dpapi
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.mobileprovision
+signing.properties
+local.properties
+
+# 备份与临时输出目录
 备份/
 preview/
+preview-ci/
 dist/
+android/dist/
+macos/dist/
+ios/dist/
 *.zip
 *.log
 
-# 本地加密配置（绝不提交）
-*.dpapi
+# Android / Gradle 缓存与构建输出
+android/.gradle/
+android/.kotlin/
+android/build/
+android/*/build/
+
+# Apple / Xcode / SwiftPM 缓存与生成工程
+macos/build/
+macos/Vendor/
+macos/*.xcodeproj/
+macos/**/.build/
+ios/build/
+ios/*.xcodeproj/
+ios/**/.build/
+.swiftpm/
+DerivedData/
 
 # IDE / 系统临时文件
 .vs/
+.idea/
 bin/
 obj/
+.DS_Store
 Thumbs.db
 Desktop.ini
