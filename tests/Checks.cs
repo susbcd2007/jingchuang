@@ -175,13 +175,14 @@ namespace Jing {
                 Test(Signature.Valid(browserExe), "browser trust");
                 Test(!Signature.Valid(Paths.Self), "unsigned blocked");
 
-                // 7. 出口校验、断流、受控 UDP 与共享路径拒绝。
+                // 7. 出口校验、断流、受控 UDP、多路线、自定义应用与守护路径验证。
                 PathTests();
                 RouteChecks();
                 UdpUnitTests();
                 ProfileTests();
                 DnsTests();
                 CheckDesktopApps();
+                V28FeatureTests();
 
                 Console.WriteLine("PASS " + count);
                 return 0;
@@ -935,6 +936,60 @@ namespace Jing {
             Test(decoded.Updated(decoded.Host,decoded.Port,"","updated").Host==p.Host,"local password rotation");
             Denied(()=>new Upstream().Home(),"no profile has no single-hop mode");
         }
+
+        static void V28FeatureTests() {
+            // 1. 守护进程 JingProbe 路径匹配修复核验（确保与 Paths.Root 同源目录 JingChuang-Residential 一致）
+            string sid = Guid.NewGuid().ToString("N");
+            Paths.CreateSession(sid);
+            try {
+                string probe = Path.Combine(Paths.Dir(sid), "JingProbe.exe");
+                Test(Guard.IsProbeInsideSessions(probe), "Guard recognizes JingProbe inside JingChuang-Residential");
+                Test(!Guard.IsProbeInsideSessions(Paths.Self), "Guard rejects non-session exe as JingProbe");
+            } finally {
+                Test(Paths.DeleteSession(sid), "probe session cleaned");
+            }
+
+            // 2. 多路线 ProxyWorkspace DPAPI 加解密与协议边界验证
+            var r1 = new Residential("id-1", "美国住宅 01", ProxyKind.ResidentialSocks5, "9.9.9.9", 7801, "user1", "pass1", UdpMode.ResidentialStun);
+            var r2 = new Residential("id-2", "东京通用 SOCKS5", ProxyKind.Socks5, "socks.example.com", 1080, "", "", UdpMode.BlockAll);
+            var r3 = new Residential("id-3", "新加坡 HTTP 代理", ProxyKind.HttpConnect, "proxy.example.com", 8080, "huser", "hpass", UdpMode.ResidentialStun);
+            Test(r1.EffectiveUdpMode == UdpMode.ResidentialStun, "residential keeps STUN UDP");
+            Test(!r2.HasCredentials && r2.EffectiveUdpMode == UdpMode.BlockAll, "generic SOCKS5 no-auth allowed");
+            Test(r3.HasCredentials && r3.EffectiveUdpMode == UdpMode.BlockAll, "HTTP CONNECT forces UDP BlockAll");
+            Denied(() => new Residential("id-x", "坏路线", ProxyKind.Socks5, "127.0.0.1", 1080, "", "", UdpMode.BlockAll), "generic SOCKS5 blocks loopback host");
+            Denied(() => new Residential("id-x", "坏路线", ProxyKind.HttpConnect, "192.168.1.1", 8080, "", "", UdpMode.BlockAll), "HTTP CONNECT blocks private IP");
+            Denied(() => r1.Updated(r1.Name, ProxyKind.Socks5, r1.Host, r1.Port, "", "", UdpMode.BlockAll), "changing protocol without re-entering auth clears or blocks");
+            var r1Renamed = r1.Updated("美国住宅新名称", ProxyKind.ResidentialSocks5, r1.Host, r1.Port, "", "", UdpMode.BlockAll);
+            Test(r1Renamed.Name == "美国住宅新名称" && r1Renamed.HasCredentials && r1Renamed.EffectiveUdpMode == UdpMode.BlockAll, "rename retains credentials");
+
+            var ws = new ProxyWorkspace(new List<Residential> { r1, r2, r3 }, "id-3", "");
+            byte[] encWs = ProxyStore.EncodeWorkspace(ws);
+            Test(!Encoding.UTF8.GetString(encWs).Contains("hpass"), "DPAPI multi-profile hides secret");
+            var decWs = ProxyStore.DecodeWorkspace(encWs);
+            Test(decWs.Profiles.Count == 3 && decWs.Active != null && decWs.Active.Id == "id-3" && decWs.Active.Kind == ProxyKind.HttpConnect, "DPAPI multi-profile roundtrip");
+
+            // 3. 自定义 .exe 校验（拒绝系统目录与净窗自身，接受普通本地固定盘 .exe）
+            Denied(() => AppCatalog.ValidateGuardCustomTarget(Path.Combine(Environment.SystemDirectory, "cmd.exe")), "custom rejects Windows system exe");
+            Denied(() => AppCatalog.ValidateGuardCustomTarget(Paths.Self), "custom rejects JingChuang self");
+            string tmpDir = Path.Combine(Path.GetTempPath(), "JingCustomTest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+            try {
+                string fakeExe = Path.Combine(tmpDir, "MyTool.exe");
+                File.WriteAllBytes(fakeExe, new byte[] { 0x4D, 0x5A, 0x90, 0x00 });
+                string safe = AppCatalog.ValidateGuardCustomTarget(fakeExe);
+                Test(String.Equals(safe, fakeExe, StringComparison.OrdinalIgnoreCase), "custom accepts local fixed-drive exe");
+                var customTarget = Target.CreateTestDesktopTarget(AppKind.Custom, fakeExe, null);
+                customTarget.Region = Fixture("US", "California");
+                Test(customTarget.IsInPlaceDesktop && customTarget.IsCustomApp && !customTarget.IsElectronCustom, "custom target non-electron detected");
+                Test(customTarget.Arguments(47800) == "", "non-electron custom app gets clean args");
+                var env = customTarget.BuildEnvironment(47800);
+                Test(env["HTTP_PROXY"] == "http://127.0.0.1:47800" && env["ALL_PROXY"] == "socks5h://127.0.0.1:47800", "custom app gets proxy env vars");
+                File.WriteAllBytes(Path.Combine(tmpDir, "resources.pak"), new byte[] { 1, 2, 3, 4 });
+                Test(customTarget.IsElectronCustom && customTarget.Arguments(47800).Contains("--proxy-server=http://127.0.0.1:47800"), "electron custom app gets chromium proxy flags");
+            } finally {
+                try { Directory.Delete(tmpDir, true); } catch { }
+            }
+        }
         // 全部为内存样本。假地址只在回环协议对端比对，不访问示例站点。
         static byte[] DnsAnswer(byte[] request) {
             byte[] response=request.Concat(new byte[]{192,12,0,1,0,1,0,0,0,60,0,4,93,184,216,34}).ToArray();
@@ -1239,7 +1294,10 @@ namespace Jing {
                         var rep = new byte[10]; Upstream.Read(s, rep); Test(rep[1] == 8, "SOCKS5 IPv6 rejected");
                     }
 
-                    // 4. 上游断开时绝不降级直连
+                    // 4. 通用无认证 SOCKS5 与通用 HTTP CONNECT（含 Basic 认证）回环联调
+                    TestGenericUpstreams(pid);
+
+                    // 5. 上游断开时绝不降级直连
                     mock.Stop();
                     using (var c = Client(relay.Port)) {
                         Send(c.GetStream(), "CONNECT example.com:443 HTTP/1.1\r\n\r\n");
@@ -1247,6 +1305,61 @@ namespace Jing {
                     }
                 }
             } finally { mock.Stop(); }
+        }
+
+        static void TestGenericUpstreams(int pid) {
+            // A. 通用无认证 SOCKS5 回环验证
+            var s5Listener = new TcpListener(IPAddress.Loopback, 0); s5Listener.Start();
+            try {
+                var s5Core = new Upstream { MockPort = ((IPEndPoint)s5Listener.LocalEndpoint).Port, MockPid = pid };
+                s5Core.UseLoopbackFixture(new Residential("g-s5", "无认证 SOCKS5", ProxyKind.Socks5, "9.9.9.9", 1080, "", "", UdpMode.BlockAll), DnsAnswer);
+                using (var relay = new Relay(s5Core)) {
+                    relay.Access = i => i == pid ? RelayAccess.BrowserStrict : RelayAccess.Denied;
+                    var peer = Task.Run(() => {
+                        using (var m = s5Listener.AcceptTcpClient()) {
+                            var s = m.GetStream(); s.ReadTimeout = 5000;
+                            if (!ReceiveBytes(s, 3).SequenceEqual(new byte[] { 5, 1, 0 })) throw new Exception("expected no-auth SOCKS5");
+                            s.Write(new byte[] { 5, 0 }, 0, 2);
+                            if (!ReceiveBytes(s, 10).SequenceEqual(new byte[] { 5, 1, 0, 1, 93, 184, 216, 34, 1, 187 })) throw new Exception("expected ATYP=1 IPv4");
+                            s.Write(new byte[] { 5, 0, 0, 1, 127, 0, 0, 1, 1, 187 }, 0, 10);
+                            var buf = ReceiveBytes(s, 4); s.Write(buf, 0, 4);
+                        }
+                    });
+                    using (var c = Client(relay.Port)) {
+                        var s = c.GetStream(); Send(s, "CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+                        Test(ReadReply(s).Contains("200"), "generic no-auth SOCKS5 CONNECT");
+                        Send(s, "gs5!"); Test(Encoding.ASCII.GetString(ReceiveBytes(s, 4)) == "gs5!", "generic no-auth SOCKS5 echo");
+                    }
+                    Test(peer.Wait(5000), "generic no-auth SOCKS5 peer done");
+                }
+            } finally { s5Listener.Stop(); }
+
+            // B. 通用 HTTP CONNECT（含 Basic 认证 + DoH 解析后仅发公网 IPv4）回环验证
+            var httpListener = new TcpListener(IPAddress.Loopback, 0); httpListener.Start();
+            try {
+                var httpCore = new Upstream { MockPort = ((IPEndPoint)httpListener.LocalEndpoint).Port, MockPid = pid };
+                httpCore.UseLoopbackFixture(new Residential("g-http", "HTTP 代理", ProxyKind.HttpConnect, "9.9.9.9", 8080, "u1", "p1", UdpMode.BlockAll), DnsAnswer);
+                using (var relay = new Relay(httpCore)) {
+                    relay.Access = i => i == pid ? RelayAccess.BrowserStrict : RelayAccess.Denied;
+                    string expectedAuth = "Proxy-Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("u1:p1"));
+                    var peer = Task.Run(() => {
+                        using (var m = httpListener.AcceptTcpClient()) {
+                            var s = m.GetStream(); s.ReadTimeout = 5000;
+                            string req = ReadReply(s);
+                            if (!req.StartsWith("CONNECT 93.184.216.34:443 HTTP/1.1\r\n", StringComparison.Ordinal)) throw new Exception("HTTP CONNECT did not send resolved IPv4: " + req);
+                            if (!req.Contains(expectedAuth)) throw new Exception("HTTP CONNECT missing Basic auth");
+                            Send(s, "HTTP/1.1 200 Connection Established\r\n\r\n");
+                            var buf = ReceiveBytes(s, 4); s.Write(buf, 0, 4);
+                        }
+                    });
+                    using (var c = Client(relay.Port)) {
+                        var s = c.GetStream(); Send(s, "CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+                        Test(ReadReply(s).Contains("200"), "generic HTTP CONNECT tunnel");
+                        Send(s, "htp!"); Test(Encoding.ASCII.GetString(ReceiveBytes(s, 4)) == "htp!", "generic HTTP CONNECT echo");
+                    }
+                    Test(peer.Wait(5000), "generic HTTP CONNECT peer done");
+                }
+            } finally { httpListener.Stop(); }
         }
     }
 }

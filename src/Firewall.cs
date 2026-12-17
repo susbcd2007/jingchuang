@@ -15,7 +15,8 @@ namespace Jing {
     internal enum FilterMode {
         StrictSinglePort = 0,
         DesktopAppIpc = 1,
-        BrowserControlledUdp = 2
+        BrowserControlledUdp = 2,
+        CustomDesktopIpc = 3
     }
 
     // 只使用阻止规则。按程序完整路径与会话分组动态管理，不写全局允许规则，不改任何网卡。
@@ -234,23 +235,27 @@ namespace Jing {
             Dictionary<ulong, Guid> bag;
             if (!groups.TryGetValue(groupId, out bag)) return;
             Verify(FwpmTransactionBegin0(engine, 0));
+            bool committed = false;
             try {
                 DeleteSet(bag);
                 Verify(FwpmTransactionCommit0(engine));
+                committed = true;
                 VerifyRemoved(bag);
                 groups.Remove(groupId);
-            } catch { FwpmTransactionAbort0(engine); throw; }
+            } catch { if (!committed) FwpmTransactionAbort0(engine); throw; }
         }
 
         internal void RemoveAll() {
             if (groups.Count == 0) return;
             Verify(FwpmTransactionBegin0(engine, 0));
+            bool committed = false;
             try {
                 foreach (var bag in groups.Values) DeleteSet(bag);
                 Verify(FwpmTransactionCommit0(engine));
+                committed = true;
                 foreach (var bag in groups.Values) VerifyRemoved(bag);
                 groups.Clear();
-            } catch { FwpmTransactionAbort0(engine); throw; }
+            } catch { if (!committed) FwpmTransactionAbort0(engine); throw; }
         }
 
         public void Dispose() {
@@ -352,7 +357,7 @@ namespace Jing {
             if (child != null) { child.Dispose(); child = null; }
         }
 
-        static bool IsProbeInsideSessions(string path) {
+        internal static bool IsProbeInsideSessions(string path) {
             try {
                 string full = Path.GetFullPath(path);
                 if (!File.Exists(full)) return false;
@@ -364,14 +369,16 @@ namespace Jing {
                 string sessionsDir = Path.GetDirectoryName(parent);
                 if (String.IsNullOrEmpty(sessionsDir) || !String.Equals(Path.GetFileName(sessionsDir), "Sessions", StringComparison.OrdinalIgnoreCase)) return false;
                 string appDir = Path.GetDirectoryName(sessionsDir);
-                if (String.IsNullOrEmpty(appDir) || !String.Equals(Path.GetFileName(appDir), "JingChuang", StringComparison.OrdinalIgnoreCase)) return false;
+                string expectedAppDir = Path.GetFileName(Path.GetDirectoryName(Paths.Root));
+                if (String.IsNullOrEmpty(appDir) || !String.Equals(Path.GetFileName(appDir), expectedAppDir, StringComparison.OrdinalIgnoreCase)) return false;
                 for (string p = full; p != null; p = Path.GetDirectoryName(p)) Paths.NotLink(p);
                 return File.Exists(Path.Combine(parent, ".jing-session"));
             } catch { return false; }
         }
 
-        static void ValidateGuardPaths(FilterMode mode, string[] paths) {
-            if (mode != FilterMode.StrictSinglePort && mode != FilterMode.BrowserControlledUdp && mode != FilterMode.DesktopAppIpc)
+        internal static void ValidateGuardPaths(FilterMode mode, string[] paths) {
+            if (mode != FilterMode.StrictSinglePort && mode != FilterMode.BrowserControlledUdp &&
+                mode != FilterMode.DesktopAppIpc && mode != FilterMode.CustomDesktopIpc)
                 throw new Exception("不支持的过滤规则模式。");
             if (paths == null || paths.Length < 1 || paths.Length > 64) throw new Exception("规则路径数量超出限制。");
             for (int i = 0; i < paths.Length; i++) {
@@ -379,6 +386,10 @@ namespace Jing {
                 if (IsProbeInsideSessions(full)) continue;
                 if (mode == FilterMode.DesktopAppIpc) {
                     AppCatalog.ValidateGuardDesktopTarget(full);
+                    continue;
+                }
+                if (mode == FilterMode.CustomDesktopIpc) {
+                    AppCatalog.ValidateGuardCustomTarget(full);
                     continue;
                 }
                 Paths.CheckInside(full);
@@ -425,7 +436,7 @@ namespace Jing {
                                     int allowedPort = r.ReadInt32();
                                     int blockedPort = r.ReadInt32();
                                     int count = r.ReadInt32();
-                                    if (count < 1 || count > 64 || (rawMode != 0 && rawMode != 1 && rawMode != 2)) {
+                                    if (count < 1 || count > 64 || (rawMode != 0 && rawMode != 1 && rawMode != 2 && rawMode != 3)) {
                                         w.Write("无效的规则参数。"); w.Flush();
                                         continue;
                                     }

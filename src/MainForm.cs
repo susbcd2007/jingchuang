@@ -101,6 +101,7 @@ namespace Jing {
         AppKind selectedKind = AppKind.Chrome;
         bool webUseEdge;
         string customPath = "";
+        List<CustomAppItem> customApps = new List<CustomAppItem>();
         AppDescriptor descEdge, descChrome, descCodex, descAntigravity, descClaude, descCurl, descWinScp;
         ObsidianPrismInfo prismInfo = new ObsidianPrismInfo();
         bool runOutsideCodex, runOutsideAntigravity, runOutsideClaude;
@@ -134,7 +135,7 @@ namespace Jing {
                 scale = Math.Min(scale, Math.Max(0.82f, Math.Min((area.Height - 58) / 404f, (area.Width - 30) / 720f)));
             }
             AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
-            Text = "净窗 2.7  ·  住宅专线隔离启动器"; BackColor = Color.White; DoubleBuffered = true; MaximizeBox = false;
+            Text = "净窗 2.8  ·  防泄露代理隔离启动器"; BackColor = Color.White; DoubleBuffered = true; MaximizeBox = false;
             Font = Face(13.5f); Icon = Icon.ExtractAssociatedIcon(Paths.Self);
             FormBorderStyle = FormBorderStyle.Sizable;
             ClientSize = new Size(U(720), U(404));
@@ -142,18 +143,18 @@ namespace Jing {
             MaximumSize = SizeFromClientSize(new Size(U(980), U(520)));
 
             L(brand, "净窗", 22, Color.White, true);
-            L(brandSub, "2.7 · 住宅专线", 12, Hex("BDD2DA"));
+            L(brandSub, "2.8 · 多路线隔离", 12, Hex("BDD2DA"));
             L(online, "正在检测物理网卡", 14, Color.White, true);
             L(endPoint, "仅检查本机", 12, Hex("BDD2DA"));
             online.TextAlign = endPoint.TextAlign = ContentAlignment.MiddleRight;
 
             L(sectionTitle, "选择应用", 13.5f, ink, true);
 
-            B(homeBtn, "住宅代理", 0);
+            B(homeBtn, "代理路线", 0);
             homeBtn.ForeColor = accent; homeBtn.Font = Face(12.5f, true);
             homeBtn.FlatAppearance.BorderSize = 1; homeBtn.FlatAppearance.BorderColor = line;
             homeBtn.Click += async (s, e) => await EditResidential();
-            tips.SetToolTip(homeBtn, "设置住宅 SOCKS5 网关与认证信息。");
+            tips.SetToolTip(homeBtn, "管理多组代理路线（住宅 SOCKS5 专线 / 通用 SOCKS5 / HTTP CONNECT）。");
             B(otherBtn, "其他软件…", 1);
             otherBtn.ForeColor = accent; otherBtn.Font = Face(12.5f, true);
             otherBtn.FlatAppearance.BorderSize = 1; otherBtn.FlatAppearance.BorderColor = line;
@@ -253,6 +254,7 @@ namespace Jing {
             descClaude = AppCatalog.Find(AppKind.Claude);
             descCurl = AppCatalog.Find(AppKind.Curl);
             descWinScp = AppCatalog.Find(AppKind.WinScp);
+            customApps = CustomAppStore.Load();
             if ((descChrome == null || !descChrome.Installed) && descEdge != null && descEdge.Installed) webUseEdge = true;
             RefreshOutsideRunning();
             UpdateCards();
@@ -273,6 +275,25 @@ namespace Jing {
                 case AppKind.Antigravity: return descAntigravity;
                 case AppKind.Claude: return descClaude;
                 case AppKind.Curl: return descCurl;
+                case AppKind.Custom: {
+                    string p = customPath ?? "";
+                    string name = String.IsNullOrEmpty(p) ? "自定义程序" : Path.GetFileNameWithoutExtension(p);
+                    for (int i = 0; i < customApps.Count; i++) {
+                        if (String.Equals(customApps[i].ExecutablePath, p, StringComparison.OrdinalIgnoreCase)) {
+                            name = customApps[i].Name; break;
+                        }
+                    }
+                    return new AppDescriptor {
+                        Kind = AppKind.Custom,
+                        SlotKey = String.IsNullOrEmpty(p) ? "custom" : AppCatalog.CustomSlotKey(p),
+                        DisplayName = name,
+                        Subtitle = "自定义程序隔离",
+                        ExecutablePath = p,
+                        InstallRoot = String.IsNullOrEmpty(p) ? "" : (Path.GetDirectoryName(p) ?? ""),
+                        NeedsUrl = false,
+                        IsInPlaceDesktop = true
+                    };
+                }
                 default: return descWinScp;
             }
         }
@@ -283,13 +304,16 @@ namespace Jing {
         }
 
         bool IsCurrentDesktop() {
-            return selectedKind == AppKind.Codex || selectedKind == AppKind.Antigravity || selectedKind == AppKind.Claude;
+            return selectedKind == AppKind.Codex || selectedKind == AppKind.Antigravity ||
+                   selectedKind == AppKind.Claude || selectedKind == AppKind.Custom;
         }
 
         bool IsCurrentOutsideRunning() {
             if (selectedKind == AppKind.Codex) return runOutsideCodex;
             if (selectedKind == AppKind.Antigravity) return runOutsideAntigravity;
             if (selectedKind == AppKind.Claude) return runOutsideClaude;
+            if (selectedKind == AppKind.Custom && !String.IsNullOrEmpty(customPath))
+                return !hub.IsRunning(CurrentSlotKey()) && AppCatalog.IsCustomAppRunning(customPath);
             return false;
         }
 
@@ -354,12 +378,14 @@ namespace Jing {
 
         void UpdateNonDesktopCopy() {
             bool isWeb = selectedKind == AppKind.Chrome || selectedKind == AppKind.Edge;
+            string routeLabel = detected != null ? detected.Label : "代理专线";
+            string udpText = (detected != null && detected.EffectiveUdpMode == UdpMode.BlockAll) ? "严格拦截 UDP" : "受控公网 UDP";
             if (isWeb) {
                 urlTitle.Text = selectedKind == AppKind.Edge ? "网址（Microsoft Edge）" : "网址（Google Chrome）";
-                hint.Text = "物理网卡  →  住宅 SOCKS5 专线  ·  加密 DNS  ·  受控公网 UDP  ·  每 15 秒双核验";
+                hint.Text = "物理网卡  →  " + routeLabel + "  ·  加密 DNS  ·  " + udpText + "  ·  每 15 秒双核验";
             } else if (selectedKind == AppKind.Curl) {
                 urlTitle.Text = "系统 curl · HTTPS 检查网址";
-                hint.Text = "使用 Windows System32\\curl.exe，仅经住宅专线发送 HTTPS HEAD 验证链路。";
+                hint.Text = "使用 Windows System32\\curl.exe，仅经所选代理路线发送 HTTPS HEAD 验证链路。";
             } else if (selectedKind == AppKind.WinScp) {
                 urlTitle.Text = "WinSCP · WebDAV 地址";
                 hint.Text = "仅支持 HTTPS WebDAV，登录信息请在隔离启动后的 WinSCP 窗口中填写。";
@@ -374,13 +400,19 @@ namespace Jing {
             bool outside = IsCurrentOutsideRunning();
             bool running = hub.IsRunning(CurrentSlotKey());
             bool isAntigravity = selectedKind == AppKind.Antigravity;
+            bool isCustom = selectedKind == AppKind.Custom;
             bool prismReady = isAntigravity && prismInfo != null && prismInfo.PluginReady;
             bool splashReady = isAntigravity && prismInfo != null && prismInfo.SplashReady;
             bool splashOutdated = isAntigravity && prismInfo != null && prismInfo.SplashOutdated;
-            string routePrefix = "仅经物理网卡走住宅 SOCKS5 专线（WFP 阻断外网直连/IPv6/UDP/DNS 53）。";
-            desktopTitle.Text = d.DisplayName + "  ·  住宅专线隔离" + (prismReady ? "  ·  Obsidian Prism" : "");
+            string routeLabel = detected != null ? detected.Label : "代理专线";
+            string routePrefix = "仅经物理网卡走" + routeLabel + "（WFP 阻断外网直连/IPv6/UDP/DNS 53）。";
+            desktopTitle.Text = d.DisplayName + (isCustom ? "  ·  自定义程序隔离" : ("  ·  " + routeLabel + "隔离")) + (prismReady ? "  ·  Obsidian Prism" : "");
             tips.SetToolTip(desktopTitle, path ?? "");
-            if (isAntigravity && (prismReady || splashReady)) {
+            if (isCustom) {
+                bool signed = installed && Signature.Valid(path);
+                string sigNote = signed ? ("已验证数字签名（" + Signature.SignerName(path) + "）") : "未签名程序（仅隔离主可执行文件）";
+                desktopBody.Text = routePrefix + sigNote + "；" + (AppCatalog.IsElectronOrChromiumApp(path) ? "识别为 Chromium/Electron 应用，自动注入代理参数与环境变量。" : "自动注入 HTTP/SOCKS5 代理与时区环境变量。");
+            } else if (isAntigravity && (prismReady || splashReady)) {
                 if (prismReady && splashReady)
                     desktopBody.Text = routePrefix + "已联动 Obsidian Prism 光学注入与启动动画。";
                 else if (prismReady && splashOutdated)
@@ -390,17 +422,20 @@ namespace Jing {
                 else
                     desktopBody.Text = routePrefix + "已联动启动动画，未检测到已启用的 Obsidian Prism 插件。";
             } else {
-                desktopBody.Text = "仅允许主程序与核心子进程经物理网卡走住宅 SOCKS5 专线，WFP 阻断外网直连、IPv6、UDP 与 DNS 53。";
+                desktopBody.Text = "仅允许主程序与核心子进程经物理网卡走" + routeLabel + "，WFP 阻断外网直连、IPv6、UDP 与 DNS 53。";
             }
             if (running) {
                 desktopWarn.ForeColor = accent;
-                desktopWarn.Text = "专线运行中，可同时打开网页窗口或其他桌面客户端共享本轮住宅出口。";
+                desktopWarn.Text = "隔离运行中，可同时打开网页窗口或其他桌面客户端共享本轮出口。";
             } else if (!installed) {
                 desktopWarn.ForeColor = warning;
                 desktopWarn.Text = "未检测到安装路径，可在右上角“其他软件…”中手动浏览主程序。";
             } else if (outside) {
                 desktopWarn.ForeColor = warning;
                 desktopWarn.Text = "检测到已有普通窗口在运行，请先完全退出原窗口后再从净窗启动（净窗不会自动关闭原程序）。";
+            } else if (isCustom) {
+                desktopWarn.ForeColor = muted;
+                desktopWarn.Text = "路径：" + path + "（若子进程脱离当前目录拉起其他未登记程序，需自行留意边界）";
             } else if (isAntigravity && prismInfo != null && prismInfo.PluginInstalled && !prismInfo.PluginEnabled) {
                 desktopWarn.ForeColor = warning;
                 desktopWarn.Text = "提示：检测到 Obsidian Prism 插件当前未启用，本次将按普通隔离模式启动。";
@@ -436,7 +471,7 @@ namespace Jing {
         async Task EditResidential() {
             if (!homeBtn.Enabled || launching || stopping || exiting || hub.HasActive) return;
             using (var dialog = new ResidentialDialog(scale)) {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                dialog.ShowDialog(this);
             }
             detected = null; ready = false; lastFailure = "";
             online.Text = "正在检测物理网卡";
@@ -468,22 +503,48 @@ namespace Jing {
                 m.ToolTipText = descWinScp.ExecutablePath;
                 m.Click += (s, e) => SelectKind(AppKind.WinScp);
             }
+            if (customApps.Count > 0) {
+                if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+                for (int i = 0; i < customApps.Count; i++) {
+                    var item = customApps[i];
+                    var m = menu.Items.Add("自定义 · " + item.Name);
+                    m.ToolTipText = item.ExecutablePath;
+                    m.Click += (s, e) => SelectKind(AppKind.Custom, item.ExecutablePath);
+                }
+            }
+            if (selectedKind == AppKind.Custom && !String.IsNullOrEmpty(customPath)) {
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("从列表移除当前自定义程序").Click += (s, e) => {
+                    CustomAppStore.Remove(customPath);
+                    customApps = CustomAppStore.Load();
+                    SelectKind(webUseEdge ? AppKind.Edge : AppKind.Chrome);
+                };
+            }
             if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("浏览本机 .exe 文件…").Click += (s, e) => PickCustomExe();
+            menu.Items.Add("添加 / 浏览自定义 .exe 程序…").Click += (s, e) => PickCustomExe();
             menu.Closed += (s, e) => { if (!IsDisposed) BeginInvoke((Action)(() => menu.Dispose())); };
             menu.Show(otherBtn, new Point(0, otherBtn.Height), ToolStripDropDownDirection.BelowLeft);
         }
 
         void PickCustomExe() {
-            using (var d = new OpenFileDialog { Title = "选择受支持的软件", Filter = "程序文件 (*.exe)|*.exe", CheckFileExists = true, Multiselect = false, RestoreDirectory = true, DereferenceLinks = false }) {
+            using (var d = new OpenFileDialog { Title = "选择要隔离启动的本机 .exe 程序", Filter = "程序文件 (*.exe)|*.exe", CheckFileExists = true, Multiselect = false, RestoreDirectory = true, DereferenceLinks = false }) {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 try {
-                    AppKind k = AppCatalog.IdentifyPath(Path.GetFullPath(d.FileName));
-                    if (k == AppKind.Edge) webUseEdge = true;
-                    else if (k == AppKind.Chrome) webUseEdge = false;
-                    SelectKind(k, d.FileName);
+                    string full = Path.GetFullPath(d.FileName);
+                    AppKind k;
+                    try {
+                        k = AppCatalog.IdentifyPath(full);
+                        if (k == AppKind.Edge) webUseEdge = true;
+                        else if (k == AppKind.Chrome) webUseEdge = false;
+                        SelectKind(k, full);
+                    } catch {
+                        string safeCustom = AppCatalog.ValidateGuardCustomTarget(full);
+                        CustomAppStore.AddOrUpdate(safeCustom);
+                        customApps = CustomAppStore.Load();
+                        SelectKind(AppKind.Custom, safeCustom);
+                    }
                 } catch (Exception ex) {
-                    MessageBox.Show(this, ex.GetBaseException().Message, "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, ex.GetBaseException().Message, "无法添加程序", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
         }
@@ -504,8 +565,8 @@ namespace Jing {
                 tips.SetToolTip(endPoint, snap.Active && snap.Region != null ? snap.Region.Summary : localEndpoint);
             } else {
                 bool missing = MissingResidentialProfile();
-                online.Text = missing ? "住宅代理未就绪" : "物理网卡未就绪";
-                endPoint.Text = missing ? "请点击“住宅代理”填写配置" : "无法确认物理出口";
+                online.Text = missing ? "代理路线未就绪" : "物理网卡未就绪";
+                endPoint.Text = missing ? "请点击“代理路线”新增并保存配置" : "无法确认物理出口";
                 tips.SetToolTip(endPoint, String.IsNullOrEmpty(lastFailure) ? endPoint.Text : lastFailure);
             }
         }
@@ -637,7 +698,7 @@ namespace Jing {
             ControlsState();
             try {
                 var result = await Task.Run(() => hub.Audit(key, (a, b) =>
-                    Post(() => { if (local == launchCancel) SetHeaderProgress(a, b); }), local.Token, UdpMode.ResidentialStun));
+                    Post(() => { if (local == launchCancel) SetHeaderProgress(a, b); }), local.Token));
                 if (!IsDisposed && !exiting) {
                     MessageBox.Show(this, result.Title + "\r\n\r\n" + result.Detail,
                         result.Warning ? "出口核验未通过" : "出口核验通过",
@@ -666,6 +727,12 @@ namespace Jing {
                 MessageBox.Show(this, Readable(ex), "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            if (target.IsCustomApp && !Signature.Valid(target.Source)) {
+                var confirm = MessageBox.Show(this,
+                    "自定义程序「" + target.DisplayName + "」未检测到有效数字签名。\r\n净窗仍会为其主进程下发 WFP 内核规则（阻断外网直连、IPv6、UDP 与 DNS 53）并注入代理环境变量。\r\n\r\n确认继续启动吗？",
+                    "未签名自定义程序确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (confirm != DialogResult.Yes) return;
+            }
             launching = true;
             launchCancel = new CancellationTokenSource();
             var local = launchCancel;
@@ -674,7 +741,7 @@ namespace Jing {
                 string msg = await Task.Run(() => hub.Launch(target, key, (a, b) => {
                     try { if (!IsDisposed) BeginInvoke((Action)(() => { if (local == launchCancel) SetHeaderProgress(a, b); })); }
                     catch (InvalidOperationException) { local.Cancel(); }
-                }, local.Token, null, UdpMode.ResidentialStun));
+                }, local.Token));
                 if (target.Kind == AppKind.Curl && !IsDisposed && !exiting)
                     MessageBox.Show(this, msg, "HTTPS 检查完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
             } catch (OperationCanceledException) {

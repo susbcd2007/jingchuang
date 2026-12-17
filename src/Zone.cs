@@ -178,8 +178,8 @@ namespace Jing {
                     tls.AuthenticateAsClient(host, null, Tls12And13, false);
                     return;
                 } catch (ArgumentException) {
+                    // 较旧 Windows 10 未启用 TLS 1.3 枚举时，立即降级至 TLS 1.2 重试，无需失败一次。
                     allowTls13 = false;
-                    throw;
                 } catch (System.ComponentModel.Win32Exception) {
                     allowTls13 = false;
                     throw;
@@ -202,7 +202,7 @@ namespace Jing {
                         var req = Encoding.ASCII.GetBytes(
                             "GET " + path + " HTTP/1.1\r\n" +
                             "Host: " + host + "\r\n" +
-                            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) JingChuang/2.4\r\n" +
+                            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) JingChuang/2.8\r\n" +
                             "Accept: application/json, text/plain\r\n" +
                             "Accept-Encoding: identity\r\n" +
                             "Cache-Control: no-cache\r\n" +

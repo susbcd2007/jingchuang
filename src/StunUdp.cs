@@ -353,7 +353,7 @@ namespace Jing {
                     byte[] pb = new byte[2];
                     Upstream.Read(stream, pb);
                     int bndPort = (pb[0] << 8) | pb[1];
-                    if (bndAddr.Equals(IPAddress.Any)) bndAddr = IPAddress.Parse(home.Host);
+                    if (bndAddr.Equals(IPAddress.Any)) bndAddr = IPAddress.Parse(core.GatewayIPv4());
                     if (!Policy.IsPublicIPv4(bndAddr) || bndPort < 1 || bndPort > 65535)
                         throw new GatewayException(Unsupported);
                     Socket udp = core.OpenDirectUdp(bndAddr, cancel);

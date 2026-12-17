@@ -136,19 +136,22 @@ namespace Jing {
             if(local==null || !source.Equals(local.Address) ||
               (int)socket.GetSocketOption(SocketOptionLevel.IP,UnicastIf)!=Index)throw new GatewayException(Changed);
         }
-        internal void VerifyConnection(TcpClient client,Residential home) {
+        internal void VerifyConnection(TcpClient client, string gatewayIp, int gatewayPort) {
             VerifyBinding(client.Client);
             var remote=client.Client.RemoteEndPoint as IPEndPoint;
-            if(remote==null || remote.Port!=home.Port || remote.Address.ToString()!=home.Host)
+            if(remote==null || remote.Port!=gatewayPort || remote.Address.ToString()!=gatewayIp)
                 throw new GatewayException(Changed);
-            Check(home.Host);
+            Check(gatewayIp);
+        }
+        internal void VerifyConnection(TcpClient client, Residential home) {
+            VerifyConnection(client, home.Host, home.Port);
         }
 
         // 受控 UDP 关联套接字同样严格绑定到唯一物理网卡与本地 IPv4 源地址，不走系统默认路由。
-        internal Socket OpenUdp(Residential home, IPAddress relayIp, CancellationToken cancel) {
+        internal Socket OpenUdp(string gatewayIp, IPAddress relayIp, CancellationToken cancel) {
             cancel.ThrowIfCancellationRequested();
             if(relayIp==null || !Policy.IsPublicIPv4(relayIp))throw new GatewayException(Changed);
-            Check(home.Host);
+            Check(gatewayIp);
             Check(relayIp.ToString());
             var socket=new Socket(AddressFamily.InterNetwork,SocketType.Dgram,ProtocolType.Udp);
             bool accepted=false;
@@ -164,11 +167,14 @@ namespace Jing {
               catch{cancel.ThrowIfCancellationRequested();throw new GatewayException(Unreachable);}
               finally{if(!accepted)socket.Close();}
         }
+        internal Socket OpenUdp(Residential home, IPAddress relayIp, CancellationToken cancel) {
+            return OpenUdp(home.Host, relayIp, cancel);
+        }
 
-        // 这里只接收已确认的住宅配置，不接受网页地址。连接失败绝不创建第二条系统默认连接。
-        internal TcpClient Connect(Residential home, CancellationToken cancel) {
+        // 这里只接收已确认的代理网关公网 IPv4，不接受网页地址。连接失败绝不创建第二条系统默认连接。
+        internal TcpClient Connect(string gatewayIp, int gatewayPort, CancellationToken cancel) {
             cancel.ThrowIfCancellationRequested();
-            Check(home.Host);
+            Check(gatewayIp);
             var client=new TcpClient(AddressFamily.InterNetwork);
             bool accepted=false;
             try {
@@ -178,10 +184,10 @@ namespace Jing {
                     socket.Bind(new IPEndPoint(source,0));
                     VerifyBinding(socket);
                     cancel.ThrowIfCancellationRequested();
-                    if(!client.ConnectAsync(IPAddress.Parse(home.Host),home.Port).Wait(7000,cancel))
+                    if(!client.ConnectAsync(IPAddress.Parse(gatewayIp),gatewayPort).Wait(7000,cancel))
                         throw new GatewayException(Unreachable);
                     cancel.ThrowIfCancellationRequested();
-                    VerifyConnection(client,home);
+                    VerifyConnection(client,gatewayIp,gatewayPort);
                     accepted=true;
                     return client;
                 }
@@ -189,6 +195,9 @@ namespace Jing {
               catch(GatewayException){throw;}
               catch{cancel.ThrowIfCancellationRequested();throw new GatewayException(Unreachable);}
               finally{if(!accepted)client.Close();}
+        }
+        internal TcpClient Connect(Residential home, CancellationToken cancel) {
+            return Connect(home.Host, home.Port, cancel);
         }
     }
 }

@@ -58,3 +58,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\tests\Checks.exe --docs-ui .\preview-ci\1.25x 1.25
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows graphical installer
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -AppExe .\JingChuang.exe -OutFile .\JingChuang-Setup-x64.exe -SkipAppBuild
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path .\JingChuang-Setup-x64.exe)) { throw 'Missing JingChuang-Setup-x64.exe' }

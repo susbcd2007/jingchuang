@@ -20,7 +20,93 @@ namespace Jing {
         Antigravity,
         Claude,
         Curl,
-        WinScp
+        WinScp,
+        Custom
+    }
+
+    internal sealed class CustomAppItem {
+        internal string Name;
+        internal string ExecutablePath;
+    }
+
+    internal static class CustomAppStore {
+        static string StorePath {
+            get { return Path.Combine(Residential.DataDir, "custom-apps.v1.json"); }
+        }
+
+        internal static List<CustomAppItem> Load() {
+            var list = new List<CustomAppItem>();
+            try {
+                string path = StorePath;
+                if (!File.Exists(path)) return list;
+                Residential.VerifyPath(path);
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var map = JsonMap.Read(json);
+                object itemsObj;
+                if (map == null || !map.TryGetValue("apps", out itemsObj)) return list;
+                var seq = itemsObj as System.Collections.IEnumerable;
+                if (seq == null || itemsObj is string) return list;
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (object item in seq) {
+                    var d = item as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string exe = (d.Str("path") ?? "").Trim();
+                    string name = (d.Str("name") ?? "").Trim();
+                    if (String.IsNullOrEmpty(exe) || !seen.Add(exe)) continue;
+                    if (String.IsNullOrEmpty(name)) name = Path.GetFileNameWithoutExtension(exe);
+                    list.Add(new CustomAppItem { Name = name, ExecutablePath = exe });
+                    if (list.Count >= 12) break;
+                }
+            } catch { }
+            return list;
+        }
+
+        internal static void Save(List<CustomAppItem> items) {
+            string path = StorePath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            Residential.VerifyPath(path);
+            var arr = new List<Dictionary<string, object>>();
+            if (items != null) {
+                for (int i = 0; i < items.Count && i < 12; i++) {
+                    arr.Add(new Dictionary<string, object> {
+                        { "name", items[i].Name ?? "" },
+                        { "path", items[i].ExecutablePath ?? "" }
+                    });
+                }
+            }
+            var ser = new System.Web.Script.Serialization.JavaScriptSerializer();
+            string json = ser.Serialize(new Dictionary<string, object> { { "apps", arr } });
+            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool created = false;
+            try {
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                created = true;
+                if (File.Exists(path)) File.Replace(tmp, path, null);
+                else File.Move(tmp, path);
+                created = false;
+            } finally { if (created) try { File.Delete(tmp); } catch { } }
+        }
+
+        internal static void AddOrUpdate(string fullPath) {
+            string normalized = AppCatalog.ValidateGuardCustomTarget(fullPath);
+            var list = Load();
+            string name = Path.GetFileNameWithoutExtension(normalized);
+            try {
+                var vi = FileVersionInfo.GetVersionInfo(normalized);
+                if (!String.IsNullOrWhiteSpace(vi.ProductName) && vi.ProductName.Trim().Length <= 32)
+                    name = vi.ProductName.Trim();
+            } catch { }
+            list.RemoveAll(x => String.Equals(x.ExecutablePath, normalized, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, new CustomAppItem { Name = name, ExecutablePath = normalized });
+            if (list.Count > 12) list = list.GetRange(0, 12);
+            Save(list);
+        }
+
+        internal static void Remove(string fullPath) {
+            var list = Load();
+            if (list.RemoveAll(x => String.Equals(x.ExecutablePath, fullPath, StringComparison.OrdinalIgnoreCase)) > 0)
+                Save(list);
+        }
     }
 
     internal sealed class AppDescriptor {
@@ -444,6 +530,78 @@ namespace Jing {
             return list.ToArray();
         }
 
+        internal static bool IsElectronOrChromiumApp(string mainExe) {
+            try {
+                string dir = Path.GetDirectoryName(Path.GetFullPath(mainExe)) ?? "";
+                if (String.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+                return File.Exists(Path.Combine(dir, "resources.pak")) ||
+                       File.Exists(Path.Combine(dir, "chrome_100_percent.pak")) ||
+                       File.Exists(Path.Combine(dir, "icudtl.dat"));
+            } catch { return false; }
+        }
+
+        internal static string CustomSlotKey(string fullPath) {
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(fullPath).ToLowerInvariant()));
+                var sb = new StringBuilder("custom-", 23);
+                for (int i = 0; i < 8; i++) sb.Append(h[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        internal static bool IsCustomAppRunning(string mainExe) {
+            if (String.IsNullOrEmpty(mainExe)) return false;
+            string full = Path.GetFullPath(mainExe);
+            string procName = Path.GetFileNameWithoutExtension(full);
+            var list = Process.GetProcessesByName(procName);
+            try {
+                foreach (var p in list) {
+                    try {
+                        if (String.Equals(p.MainModule.FileName, full, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    } catch { }
+                }
+            } finally {
+                foreach (var p in list) p.Dispose();
+            }
+            return false;
+        }
+
+        // 校验自定义 .exe 路径：仅允许本地固定盘、无符号链接、排除 Windows 系统目录与净窗自身。
+        internal static string ValidateGuardCustomTarget(string path) {
+            if (String.IsNullOrWhiteSpace(path) || !Regex.IsMatch(path, @"\A[A-Za-z]:\\") || path.Substring(2).Contains(":"))
+                throw new Exception("请从本地固定磁盘选择自定义 .exe 程序。");
+            string full = Path.GetFullPath(path);
+            if (!String.Equals(Path.GetExtension(full), ".exe", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("仅支持选择 .exe 可执行文件。");
+            if (!File.Exists(full) || new DriveInfo(Path.GetPathRoot(full)).DriveType != DriveType.Fixed)
+                throw new Exception("目标自定义程序不存在或不在本地固定磁盘。");
+            for (string p = full; p != null; p = Path.GetDirectoryName(p)) Paths.NotLink(p);
+            string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!String.IsNullOrEmpty(winDir)) {
+                string winPrefix = Path.GetFullPath(winDir).TrimEnd('\\') + "\\";
+                if (full.StartsWith(winPrefix, StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("不允许将 Windows 系统目录内的系统程序作为自定义隔离应用。");
+            }
+            if (String.Equals(full, Path.GetFullPath(Paths.Self), StringComparison.OrdinalIgnoreCase))
+                throw new Exception("不能选择净窗自身作为被隔离目标。");
+            return full;
+        }
+
+        internal static string[] CollectCustomExes(string mainExe, CancellationToken token, out bool signed, out string publisher) {
+            string fullMain = ValidateGuardCustomTarget(mainExe);
+            var list = new List<string> { fullMain };
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullMain };
+            signed = Signature.Valid(fullMain);
+            publisher = signed ? Signature.SignerName(fullMain) : "";
+            if (signed && !String.IsNullOrEmpty(publisher)) {
+                string appDir = Path.GetDirectoryName(fullMain);
+                ScanSignedExes(appDir, publisher, new[] { "elevate.exe", "elevation_service.exe", "updater.exe", "Update.exe" }, list, seen, token);
+                if (list.Count > 32) list = list.GetRange(0, 32);
+            }
+            return list.ToArray();
+        }
+
         // 提权守护进程独立校验桌面应用目标：必须本地固定盘、无符号链接、签名有效且目录匹配。
         internal static void ValidateGuardDesktopTarget(string path) {
             if (String.IsNullOrWhiteSpace(path) || !Regex.IsMatch(path, @"\A[A-Za-z]:\\") || path.Substring(2).Contains(":"))
@@ -671,7 +829,9 @@ namespace Jing {
         string[] stagedGuardPaths;
 
         internal bool Browser { get { return Kind == AppKind.Edge || Kind == AppKind.Chrome; } }
-        internal bool IsInPlaceDesktop { get { return Kind == AppKind.Codex || Kind == AppKind.Antigravity || Kind == AppKind.Claude; } }
+        internal bool IsInPlaceDesktop { get { return Kind == AppKind.Codex || Kind == AppKind.Antigravity || Kind == AppKind.Claude || Kind == AppKind.Custom; } }
+        internal bool IsCustomApp { get { return Kind == AppKind.Custom; } }
+        internal bool IsElectronCustom { get { return Kind == AppKind.Custom && AppCatalog.IsElectronOrChromiumApp(Source); } }
         internal bool NeedsRegion { get { return Browser || IsInPlaceDesktop; } }
         internal bool SingleProcess { get { return Kind == AppKind.Curl || Kind == AppKind.WinScp; } }
 
@@ -686,7 +846,7 @@ namespace Jing {
         internal const string IsolationReason = "尚无该软件的专线隔离适配，已拒绝启动。";
         internal static void RequireIsolation(AppKind kind) {
             if (kind != AppKind.Edge && kind != AppKind.Chrome && kind != AppKind.Curl && kind != AppKind.WinScp &&
-                kind != AppKind.Codex && kind != AppKind.Antigravity && kind != AppKind.Claude)
+                kind != AppKind.Codex && kind != AppKind.Antigravity && kind != AppKind.Claude && kind != AppKind.Custom)
                 throw new NotSupportedException(IsolationReason);
         }
 
@@ -707,12 +867,16 @@ namespace Jing {
             Kind = kind;
             Source = Path.GetFullPath(source);
             Name = Path.GetFileName(Source).ToLowerInvariant();
-            if (AppCatalog.IdentifyPath(Source) != kind) throw new Exception("选择的文件与程序类型不匹配。");
-            if (new DriveInfo(Path.GetPathRoot(Source)).DriveType != DriveType.Fixed || !File.Exists(Source))
-                throw new Exception("请选择本机已安装的程序文件。");
-            if (Kind == AppKind.Curl && !String.Equals(Source, Path.Combine(Environment.SystemDirectory, "curl.exe"), StringComparison.OrdinalIgnoreCase))
-                throw new Exception("仅支持 Windows 系统目录中的 curl.exe。");
-            for (string p = Source; p != null; p = Path.GetDirectoryName(p)) Paths.NotLink(p);
+            if (Kind == AppKind.Custom) {
+                AppCatalog.ValidateGuardCustomTarget(Source);
+            } else {
+                if (AppCatalog.IdentifyPath(Source) != kind) throw new Exception("选择的文件与程序类型不匹配。");
+                if (new DriveInfo(Path.GetPathRoot(Source)).DriveType != DriveType.Fixed || !File.Exists(Source))
+                    throw new Exception("请选择本机已安装的程序文件。");
+                if (Kind == AppKind.Curl && !String.Equals(Source, Path.Combine(Environment.SystemDirectory, "curl.exe"), StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("仅支持 Windows 系统目录中的 curl.exe。");
+                for (string p = Source; p != null; p = Path.GetDirectoryName(p)) Paths.NotLink(p);
+            }
 
             switch (Kind) {
                 case AppKind.Edge: SlotKey = "web"; DisplayName = "网页窗口 (Edge)"; break;
@@ -721,6 +885,15 @@ namespace Jing {
                 case AppKind.Antigravity: SlotKey = "antigravity"; DisplayName = "Antigravity"; break;
                 case AppKind.Claude: SlotKey = "claude"; DisplayName = "Claude"; break;
                 case AppKind.Curl: SlotKey = "curl"; DisplayName = "系统 curl"; break;
+                case AppKind.Custom:
+                    SlotKey = AppCatalog.CustomSlotKey(Source);
+                    DisplayName = Path.GetFileNameWithoutExtension(Source);
+                    try {
+                        var vi = FileVersionInfo.GetVersionInfo(Source);
+                        if (!String.IsNullOrWhiteSpace(vi.ProductName) && vi.ProductName.Trim().Length <= 32)
+                            DisplayName = vi.ProductName.Trim();
+                    } catch { }
+                    break;
                 default: SlotKey = "winscp"; DisplayName = "WinSCP"; break;
             }
 
@@ -735,6 +908,11 @@ namespace Jing {
 
         internal void CheckRunning() {
             if (Browser) return;
+            if (Kind == AppKind.Custom) {
+                if (AppCatalog.IsCustomAppRunning(Source))
+                    throw new Exception(DisplayName + " 已有普通实例在运行，请先完全退出原窗口后再通过净窗启动。");
+                return;
+            }
             if (IsInPlaceDesktop) {
                 if (AppCatalog.IsDesktopAppRunning(Kind, Source))
                     throw new Exception(DisplayName + " 已有普通实例在运行，请先完全退出原窗口后再通过净窗启动。");
@@ -750,6 +928,10 @@ namespace Jing {
             if (!IsInPlaceDesktop) throw new InvalidOperationException();
             Program = Source;
             WorkingDirectory = Path.GetDirectoryName(Source);
+            if (Kind == AppKind.Custom) {
+                bool signed; string publisher;
+                return AppCatalog.CollectCustomExes(Source, token, out signed, out publisher);
+            }
             return AppCatalog.CollectDesktopExes(Kind, Source, token);
         }
 
@@ -916,6 +1098,10 @@ namespace Jing {
             if (Kind == AppKind.WinScp)
                 return "/ini=nul /newinstance \"" + Url + "\" /rawsettings ProxyMethod=3 ProxyHost=127.0.0.1 ProxyPort=" + p + " ProxyDNS=2";
             if (IsInPlaceDesktop) {
+                if (Kind == AppKind.Custom && !IsElectronCustom) {
+                    // 非 Electron/Chromium 自定义程序不强行附加未知命令行参数，统一依赖代理环境变量与 WFP 内核拦截。
+                    return "";
+                }
                 // Electron / Chromium 桌面端参数（全部采用无空格键值开关，兼容 Claude / Codex / Antigravity 参数白名单解析）。
                 string langFlags = Region == null ? "" : ("--lang=" + Region.Language + " --accept-lang=" + Region.Preferences + " ");
                 string prismFlags = (Kind == AppKind.Antigravity && Prism != null && Prism.PluginReady) ? "--remote-debugging-port=0 " : "";

@@ -5,10 +5,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("净窗")]
-[assembly: AssemblyProduct("净窗 · 住宅专线隔离启动器")]
-[assembly: AssemblyVersion("2.7.0.0")]
-[assembly: AssemblyFileVersion("2.7.0.0")]
-[assembly: AssemblyDescription("纯住宅 IP 专线、默认 Chrome 与桌面端防泄露隔离启动器")]
+[assembly: AssemblyProduct("净窗 · 多路线防泄露隔离启动器")]
+[assembly: AssemblyVersion("2.8.0.0")]
+[assembly: AssemblyFileVersion("2.8.0.0")]
+[assembly: AssemblyDescription("多组代理路线（住宅 SOCKS5 专线 / 通用 SOCKS5 / HTTP）、默认 Chrome、桌面端与自定义程序 WFP 防泄露隔离启动器")]
 [assembly: ComVisible(false)]
 
 namespace Jing {

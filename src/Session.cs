@@ -704,14 +704,16 @@ namespace Jing {
                   catch (Exception ex) { Cut(r, ex.Message); }
             });
         }
-        internal ExitAudit Audit(Upstream expected, Action<string, string> report, CancellationToken cancel, UdpMode udpMode = UdpMode.ResidentialStun) {
+        internal ExitAudit Audit(Upstream expected, Action<string, string> report, CancellationToken cancel, UdpMode? udpMode = null) {
             var result = new ExitAudit();
-            Launch(new Target(Paths.DefaultBrowser(), ExitAudit.IpUrl), expected, report, cancel, result, udpMode);
+            UdpMode effective = udpMode ?? (expected != null ? expected.EffectiveUdpMode : UdpMode.BlockAll);
+            if (expected != null && expected.Kind == ProxyKind.HttpConnect) effective = UdpMode.BlockAll;
+            Launch(new Target(Paths.DefaultBrowser(), ExitAudit.IpUrl), expected, report, cancel, result, effective);
             return result;
         }
 
         internal string Launch(Target target, Upstream expectedCore, Action<string, string> report,
-                               CancellationToken cancel, ExitAudit audit = null, UdpMode udpMode = UdpMode.ResidentialStun) {
+                               CancellationToken cancel, ExitAudit audit = null, UdpMode? udpMode = null) {
             if (target == null) throw new ArgumentNullException("target");
             Target.RequireIsolation(target.Kind);
             lock (lifecycle) {
@@ -720,8 +722,9 @@ namespace Jing {
                     throw new Exception("请先结束已有会话，再使用独立浏览器核验出口。");
                 if (IsRunning(target.SlotKey)) throw new Exception(target.DisplayName + " 已在隔离运行中。");
                 target.CheckRunning();
-                // 桌面端先启动时也建立统一的住宅直连+UDP 会话基础，方便后续并行打开 Chrome 网页窗口。
-                UdpMode ensureUdp = udpMode;
+                // 按当前代理路线生效 UDP 策略（HTTP CONNECT 强制 BlockAll）；桌面端先启动时也建立统一会话基础。
+                UdpMode ensureUdp = udpMode ?? (expectedCore != null ? expectedCore.EffectiveUdpMode : UdpMode.BlockAll);
+                if (expectedCore != null && expectedCore.Kind == ProxyKind.HttpConnect) ensureUdp = UdpMode.BlockAll;
                 if (!target.Browser && !target.IsInPlaceDesktop && current != null) ensureUdp = UdpMode.BlockAll;
                 var r = Ensure(expectedCore, ensureUdp, report, cancel);
                 var e = new Entry { SlotKey = target.SlotKey, Kind = target.Kind, DisplayName = target.DisplayName,
@@ -737,7 +740,9 @@ namespace Jing {
                         int filterExtra;
                         bool controlledUdp = target.Browser && r.UdpMode == UdpMode.ResidentialStun;
                         if (target.IsInPlaceDesktop) {
-                            report("校验签名与组件", "正在离线核验 " + target.DisplayName + " 主程序及核心子组件签名。");
+                            report(target.IsCustomApp ? "校验自定义程序" : "校验签名与组件",
+                                target.IsCustomApp ? ("正在核验自定义程序 " + target.DisplayName + " 路径与签名状态。") :
+                                ("正在离线核验 " + target.DisplayName + " 主程序及核心子组件签名。"));
                             target.Region = r.Route.Region;
                             guardPaths = target.PrepareInPlace(token);
                             if (!r.IpcVerified) {
@@ -745,7 +750,7 @@ namespace Jing {
                                 Probe.VerifyIpc(r.Guard, Paths.Dir(r.Id), r.Relay.Port, 0);
                                 r.IpcVerified = true;
                             }
-                            filterMode = FilterMode.DesktopAppIpc;
+                            filterMode = target.IsCustomApp ? FilterMode.CustomDesktopIpc : FilterMode.DesktopAppIpc;
                             filterExtra = 0;
                             e.StatusNote = r.Route.Region != null ? r.Route.Region.Summary : "";
                         } else {

@@ -176,8 +176,41 @@ namespace Jing {
 
     internal sealed class Upstream {
         PhysicalPath physical;
-        internal string Label { get { return "住宅直连"; } }
-        internal string Display { get { return physical != null ? (physical.Label + "  →  住宅 SOCKS5") : "住宅 SOCKS5"; } }
+        string resolvedGatewayIp;
+        internal string Label {
+            get {
+                var h = TryPeekHome();
+                return h != null ? h.RouteLabel : "代理直连";
+            }
+        }
+        internal string RouteName {
+            get {
+                var h = TryPeekHome();
+                return h != null ? h.Name : "";
+            }
+        }
+        internal ProxyKind Kind {
+            get {
+                var h = TryPeekHome();
+                return h != null ? h.Kind : ProxyKind.ResidentialSocks5;
+            }
+        }
+        internal UdpMode EffectiveUdpMode {
+            get {
+                var h = TryPeekHome();
+                return h != null ? h.EffectiveUdpMode : UdpMode.BlockAll;
+            }
+        }
+        internal string Display {
+            get {
+                var h = TryPeekHome();
+                string routeText = h != null ? (h.Name + " (" + h.KindBadge + ")") : "代理专线";
+                return physical != null ? (physical.Label + "  →  " + routeText) : routeText;
+            }
+        }
+        Residential TryPeekHome() {
+            lock (profileLock) return home;
+        }
 #if CHECKS
         internal int DirectConnections;
         internal int MockPort, MockPid;
@@ -186,7 +219,7 @@ namespace Jing {
             physical = null;
         }
         internal static Upstream MockChoice() {
-            return new Upstream { stamp = "preview", residentialStamp = "sample" };
+            return new Upstream { stamp = "preview", residentialStamp = "sample", home = new Residential("9.9.9.9", 7801, "preview-user", "preview-pass") };
         }
 #else
         private Upstream() { }
@@ -203,6 +236,7 @@ namespace Jing {
         internal void UseLoopbackFixture(Residential fixture, Func<byte[], byte[]> answer) {
             if (stamp != null || MockPid != Process.GetCurrentProcess().Id) throw new InvalidOperationException();
             home = fixture;
+            resolvedGatewayIp = fixture != null ? fixture.Host : null;
             dns.Fixture = answer;
         }
 #endif
@@ -216,14 +250,28 @@ namespace Jing {
                 return home;
             }
         }
+        internal string GatewayIPv4() {
+            var h = Home();
+            lock (profileLock) {
+                if (!String.IsNullOrEmpty(resolvedGatewayIp)) return resolvedGatewayIp;
+                resolvedGatewayIp = h.ResolveGatewayIPv4();
+                return resolvedGatewayIp;
+            }
+        }
         internal static Upstream Inspect() {
             var path = PhysicalPath.Find();
-            return new Upstream { physical = path, stamp = path.Stamp, residentialStamp = Residential.CurrentStamp() };
+            string rStamp = Residential.CurrentStamp();
+            Residential loaded = null;
+            if (!String.IsNullOrEmpty(rStamp)) {
+                try { loaded = Residential.Load(); }
+                catch { rStamp = ""; }
+            }
+            return new Upstream { physical = path, stamp = path.Stamp, residentialStamp = rStamp, home = loaded };
         }
         internal void VerifyConfig() {
             if (stamp != null && Residential.CurrentStamp() != residentialStamp) throw new GatewayException(Residential.Changed);
             if (physical == null || physical.Stamp != stamp) throw new GatewayException(PhysicalPath.Changed);
-            physical.Check(Home().Host);
+            physical.Check(GatewayIPv4());
         }
         internal static Upstream Detect() {
             var c = Inspect();
@@ -237,7 +285,7 @@ namespace Jing {
         }
         internal void RequireSame(Upstream other) {
             if (other == null || Key != other.Key)
-                throw new GatewayException("网卡或住宅代理配置已变化，请重新确认路线。");
+                throw new GatewayException("网卡或代理路线配置已变化，请重新确认路线。");
         }
         internal static void Read(Stream s, byte[] data) {
             int off = 0;
@@ -256,11 +304,12 @@ namespace Jing {
         internal TcpClient OpenDirectControl(CancellationToken cancel) {
             cancel.ThrowIfCancellationRequested();
             var gateway = Home();
+            string gwIp = GatewayIPv4();
             VerifyConfig();
-            var client = physical.Connect(gateway, cancel);
+            var client = physical.Connect(gwIp, gateway.Port, cancel);
             try {
                 VerifyConfig();
-                physical.VerifyConnection(client, gateway);
+                physical.VerifyConnection(client, gwIp, gateway.Port);
 #if CHECKS
                 Interlocked.Increment(ref DirectConnections);
 #endif
@@ -272,9 +321,9 @@ namespace Jing {
         }
         internal Socket OpenDirectUdp(IPAddress relayIp, CancellationToken cancel) {
             cancel.ThrowIfCancellationRequested();
-            var gateway = Home();
+            string gwIp = GatewayIPv4();
             VerifyConfig();
-            var udp = physical.OpenUdp(gateway, relayIp, cancel);
+            var udp = physical.OpenUdp(gwIp, relayIp, cancel);
 #if CHECKS
             Interlocked.Increment(ref DirectConnections);
 #endif
@@ -290,13 +339,15 @@ namespace Jing {
         TcpClient OpenAddress(string address, int port, CancellationToken cancel) {
             cancel.ThrowIfCancellationRequested();
             Residential gateway = Home();
+            string gwIp = null;
             IPAddress checkedAddress;
-            if (!Policy.IsCanonicalPublicIPv4(address, out checkedAddress) || port < 1 || port > 65535 ||
-                (gateway.Host == address && gateway.Port == port)) throw new DestinationRefused();
+            if (!Policy.IsCanonicalPublicIPv4(address, out checkedAddress) || port < 1 || port > 65535)
+                throw new DestinationRefused();
             TcpClient client;
 #if CHECKS
             bool loopbackMock = MockPort > 0;
             if (loopbackMock) {
+                if (gateway.Host == address && gateway.Port == port) throw new DestinationRefused();
                 client = new TcpClient(AddressFamily.InterNetwork);
                 try {
                     client.ReceiveTimeout = 2500; client.SendTimeout = 2500;
@@ -305,12 +356,16 @@ namespace Jing {
                     if (TcpOwner.Find(MockPort, local) != MockPid) throw new IOException();
                 } catch { client.Close(); throw new GatewayException(Residential.Broken); }
             } else {
+                gwIp = GatewayIPv4();
+                if (gwIp == address && gateway.Port == port) throw new DestinationRefused();
                 VerifyConfig();
-                client = physical.Connect(gateway, cancel);
+                client = physical.Connect(gwIp, gateway.Port, cancel);
             }
 #else
+            gwIp = GatewayIPv4();
+            if (gwIp == address && gateway.Port == port) throw new DestinationRefused();
             VerifyConfig();
-            client = physical.Connect(gateway, cancel);
+            client = physical.Connect(gwIp, gateway.Port, cancel);
 #endif
             try {
                 using (cancel.Register(client.Close))
@@ -323,22 +378,26 @@ namespace Jing {
                     if (!loopbackMock) {
                         // 发送认证前再次确认套接字、路由和加密资料没有变化。
                         VerifyConfig();
-                        physical.VerifyConnection(client, gateway);
+                        physical.VerifyConnection(client, gwIp, gateway.Port);
                         Interlocked.Increment(ref DirectConnections);
                     }
 #else
                     // 发送认证前再次确认套接字、路由和加密资料没有变化。
                     VerifyConfig();
-                    physical.VerifyConnection(client, gateway);
+                    physical.VerifyConnection(client, gwIp, gateway.Port);
 #endif
                     cancel.ThrowIfCancellationRequested();
-                    gateway.Authenticate(stream);
-                    cancel.ThrowIfCancellationRequested();
-                    Request(stream, address, port);
+                    if (gateway.Kind == ProxyKind.HttpConnect) {
+                        gateway.ConnectHttpTunnel(stream, address, port);
+                    } else {
+                        gateway.Authenticate(stream);
+                        cancel.ThrowIfCancellationRequested();
+                        Request(stream, address, port);
+                    }
 #if CHECKS
-                    if (!loopbackMock) physical.VerifyConnection(client, gateway);
+                    if (!loopbackMock) physical.VerifyConnection(client, gwIp, gateway.Port);
 #else
-                    physical.VerifyConnection(client, gateway);
+                    physical.VerifyConnection(client, gwIp, gateway.Port);
 #endif
                     cancel.ThrowIfCancellationRequested();
                 }

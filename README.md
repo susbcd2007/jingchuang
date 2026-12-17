@@ -4,9 +4,9 @@
 
 # 净窗 · JingChuang
 
-**面向 Windows 的纯住宅 SOCKS5 专线防泄露隔离启动器**
+**面向 Windows 的多路线防泄露代理隔离启动器（主推纯住宅 SOCKS5 专线）**
 
-基于 Windows WFP 内核过滤、物理网卡绑定、加密 DoH 解析与受控 STUN UDP 中转，为独立浏览器与 AI 桌面客户端提供零系统侵入、故障即熔断的隔离网络环境。
+基于 Windows WFP 内核过滤、物理网卡绑定、加密 DoH 解析与受控 STUN UDP 中转，支持多组代理路线（住宅 SOCKS5 专线 / 通用 SOCKS5 / 通用 HTTP CONNECT）与自定义 `.exe` 桌面程序隔离，提供零系统侵入、故障即熔断的隔离网络环境。
 
 **简体中文** · [English](README_EN.md)
 
@@ -79,6 +79,7 @@ flowchart LR
 | **Codex / Antigravity / Claude** | 离线校验主程序及核心子组件签名（原地隔离） | 放行本地中转 TCP 与必需的 `127.0.0.1` 本地 IPC；WFP 封堵全部外网直连、IPv6、UDP、DNS 53 |
 | **系统 `curl.exe`** | 独立临时会话执行单次 HTTPS HEAD 检测 | 仅放行本地中转单端口，检测完毕自动销毁临时目录与 WFP 规则 |
 | **WinSCP** | 独立临时会话（仅支持 HTTPS WebDAV） | 仅放行本地中转单端口，不继承历史配置 |
+| **自定义 `.exe` 程序** | 原地隔离（本地固定盘路径校验 + 自动识别签名与 Electron 架构） | 注入代理/时区环境变量与 WFP 封堵全部外网直连、IPv6、UDP、DNS 53，保留 `127.0.0.1` 本地 IPC |
 
 ---
 
@@ -111,6 +112,9 @@ cd jingchuang
 
 # 编译主程序（默认输出至仓库根目录 净窗.exe，也可通过 -OutFile 指定文件名）
 powershell -ExecutionPolicy Bypass -File .\src\build.ps1
+
+# 编译一键图形化安装程序（输出至 dist\净窗-Windows-v2.8.0-安装程序.exe，安装全程免 UAC）
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1
 
 # 编译测试程序
 powershell -ExecutionPolicy Bypass -File .\src\build.ps1 -Tests

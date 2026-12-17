@@ -2,6 +2,21 @@
 
 本项目版本号遵循 [Semantic Versioning](https://semver.org/) 规范。
 
+## [2.8.0] - 2026-12-16
+
+### 多路线管理、自定义程序隔离与原生图形化安装程序
+
+#### 新增功能
+- **多组代理路线管理（DPAPI 加密）**：升级支持最多 32 条代理路线统一加密保存（`profiles.v2.dpapi`，自动无缝兼容旧版 `residential.v1.dpapi`），主推「住宅 SOCKS5 专线」，并兼容「通用 SOCKS5」与「通用 HTTP CONNECT」一键切换，保持“修改协议/网关/端口/账号不自动沿用旧密码”防误发规则。
+- **自定义 `.exe` 程序 WFP 隔离**：在「其他软件…」支持添加并记忆本地任意非系统目录 `.exe` 程序，自动识别签名与 Electron/Chromium 架构，统一施加 WFP 阻断外网直连/IPv6/UDP/DNS 53 与代理/时区环境变量隔离。
+- **零依赖 Windows 图形化安装程序**：新增 `installer/Setup.cs` 与 `installer/build-installer.ps1`，产出单文件 `净窗-Windows-v2.8.0-安装程序.exe`，默认安装至 `%LOCALAPPDATA%\Programs\JingChuang`（安装全程免 UAC），支持桌面/开始菜单快捷方式、Windows「应用和功能」卸载注册、覆盖升级及安全降权启动。
+
+#### 关键修复
+- **修复 WFP 提权守护进程自检路径校验不一致（P0）**：修正 `Firewall.cs` 中 `IsProbeInsideSessions` 仍核对旧目录名 `JingChuang` 导致 `JingChuang-Residential` 会话目录探针被拒的问题。
+- **优化旧版 Windows 10 TLS 1.3 回退**：`Zone.cs` 在系统不支持 TLS 1.3 枚举时即时降级至 TLS 1.2 重试。
+- **修正 WFP 撤销事务异常处理**：避免事务提交后若校验异常重复调用 `FwpmTransactionAbort0`。
+- **补齐自动化测试覆盖**：新增守护探针校验、多路线 DPAPI 往返、通用 SOCKS5 / HTTP CONNECT 回环联调、自定义程序校验及图形化安装程序端到端静默安装/卸载测试。
+
 ## [2.7.0] - 2026-12-14
 
 ### 首个开源版本（纯住宅专线版）
