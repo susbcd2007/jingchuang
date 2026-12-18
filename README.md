@@ -135,7 +135,7 @@ cd macos
 swift test --package-path Packages/JingCore
 ./scripts/build-dmg.sh
 ```
-详见 [macos/README.md](macos/README.md)（首次打开 Ad-Hoc 签名包需运行 `xattr -dr com.apple.quarantine "/Applications/JingChuang.app"`）。
+macOS 下载包未经过 Apple 公证。安装及首次打开请参阅 [macOS 安装指南](macos/README.md#在-mac-上安装与首次打开)。
 
 ### iOS（Xcode 16+ & XcodeGen，或直接通过 GitHub Actions 云构建）
 ```bash
