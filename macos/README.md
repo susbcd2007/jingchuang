@@ -101,12 +101,11 @@ chmod +x scripts/build-hev.sh scripts/build-dmg.sh
    - 自动编译 Universal `hev-socks5-tunnel` 并打包 `JingChuang-macOS-v1.0.0-Universal.dmg`；
    - 在页面底部 **Artifacts → `JingChuang-macOS-Universal-DMG`** 下载即可。
 
-### 开源未公证 `.dmg` 在 Mac 上首次打开指引
-由于开源构建默认使用本地 Ad-Hoc 签名（不依赖付费 Developer ID 公证），从浏览器下载 `.dmg` 安装到 `/Applications/JingChuang.app` 后，首次打开若 macOS Gatekeeper 提示“无法验证开发者”，在终端执行一次解除下载隔离属性即可正常打开：
+### 在 Mac 上安装与首次打开
 
-```bash
-xattr -dr com.apple.quarantine "/Applications/JingChuang.app"
-```
+1. 从 [GitHub Releases](https://github.com/susbcd2007/jingchuang/releases) 下载 macOS 的 Universal `.dmg`，按发布页说明核对 SHA-256；如不匹配，请勿运行。
+2. 打开 `.dmg`，将 `JingChuang.app` 拖到「应用程序」。
+3. 此下载包未经过 Apple 公证，首次打开时 macOS 可能会阻止运行。macOS 15 起，右键或按住 Control 键点按「打开」不再能绕过这个提示。请先阅读 [Apple 的安全打开指南](https://support.apple.com/zh-cn/102445)，仅在确认来源可信且文件未遭篡改时，再按 Apple 的指引决定是否打开。若系统提示 App 已损坏或含有恶意内容，请勿继续。
 
 ### 可选：配置 Developer ID 签名与 Apple 公证
 如果你拥有付费 Apple Developer ID Application 证书，可在仓库 **Settings → Secrets and variables → Actions** 中配置以下 5 项，然后在 Actions 手动触发并勾选 `sign_and_notarize`：
