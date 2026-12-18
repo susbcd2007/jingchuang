@@ -103,8 +103,7 @@ cd macos
 swift test --package-path Packages/JingCore
 ./scripts/build-dmg.sh
 ```
-> For Ad-Hoc signed open-source `.dmg` builds on macOS, clear the Gatekeeper quarantine flag after dragging to `/Applications`:
-> `xattr -dr com.apple.quarantine "/Applications/JingChuang.app"`
+> The macOS download is not notarized by Apple. See the [macOS installation and first-launch guide](macos/README.md#在-mac-上安装与首次打开) (Chinese) and [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
 ### iOS (Xcode 16+ & XcodeGen)
 ```bash
